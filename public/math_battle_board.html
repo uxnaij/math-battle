@@ -56,6 +56,7 @@
       started: false,
         ended: false,
       showQr: false,
+      showWrongDrawer: true,
       zoomQr: false,
       monsterHit: false,
       bannerText: '📱 請各組拿平板掃描右側 QR Code 進入作答，教師也可直接點擊卡片幫各組加分／推進棒次！',
@@ -650,6 +651,74 @@
 
 
 
+    
+    function escBoardText(val) {
+      return String(val == null ? "" : val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function toggleWrongDrawerOnBoard() {
+      state.showWrongDrawer = !state.showWrongDrawer;
+      if (typeof render === "function") {
+        render();
+      }
+    }
+
+    function renderLiveWrongPanel(groupsList) {
+      const list = Array.isArray(groupsList) ? groupsList : [];
+      const totalWrongs = list.reduce((sum, g) => sum + (Array.isArray(g.wrongAnswers) ? g.wrongAnswers.length : 0), 0);
+
+      if (!state.showWrongDrawer) {
+        return `
+          <div class="max-w-7xl w-full mx-auto mt-3 flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-rose-500/40">
+            <span class="text-sm font-black text-rose-300">❌ 各組錯題紀錄（目前共 ${totalWrongs} 題）</span>
+            <button type="button" onclick="toggleWrongDrawerOnBoard();"
+              class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-black cursor-pointer">
+              展開錯題明細
+            </button>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="max-w-7xl w-full mx-auto mt-4 bg-slate-900/95 border border-rose-500/50 rounded-3xl p-5 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="text-lg font-black text-rose-300">❌ 各組錯題即時明細（共 ${totalWrongs} 題）</div>
+            <button type="button" onclick="toggleWrongDrawerOnBoard();"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">
+              收合面板
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+            ${list.map((grp, idx) => {
+              const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
+              const itemsHtml = wrongs.length
+                ? wrongs.slice(-5).map((w, k) => `
+                    <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-xs space-y-1">
+                      <div class="font-bold text-slate-100 leading-snug">${k + 1}. ${escBoardText(w.text || w.id || "題目")}</div>
+                      <div class="text-rose-300 font-semibold">作答：${escBoardText(w.chosen ?? "-")} ｜ 正解：${escBoardText(w.answer ?? "-")}</div>
+                      ${w.hint ? `<div class="text-amber-300 text-[11px]">提示：${escBoardText(w.hint)}</div>` : ""}
+                    </div>
+                  `).join("")
+                : `<div class="text-xs text-emerald-300/90 font-bold py-2">目前無錯題</div>`;
+              return `
+                <div class="p-3.5 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
+                  <div class="font-black text-sm text-white flex items-center justify-between gap-1">
+                    <span class="truncate">${escBoardText(grp.name || ("第" + (idx + 1) + "組"))}</span>
+                    <span class="shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">${wrongs.length} 錯</span>
+                  </div>
+                  <div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">${itemsHtml}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
     function renderBoard() {
       const hpPct = Math.max(0, Math.min(100, (state.hp / state.maxHp) * 100));
       const sortedRank = [...state.groups].sort((a, b) => b.damage - a.damage);
@@ -788,7 +857,9 @@
                       <button type="button" onclick="applyManualHit(${g.id}, 240)" ${state.paused ? 'disabled' : ''} class="w-full py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-black text-xs xl:text-sm cursor-pointer transition">⚔️ 推進棒次（+240）</button>
                     </div>
                   </div>
-                </div>
+                
+          ${renderLiveWrongPanel(state.groups)}
+        </div>
               `;
             }).join('')}
           </div>
@@ -865,7 +936,7 @@
         const g = state.groups[idx];
         if (!g) return;
         g.damage = Number(t.damage ?? g.damage ?? 0);
-        if (Array.isArray(t.wrongAnswers)) { g.wrongAnswers = t.wrongAnswers; }
+        if (Array.isArray(t.wrongAnswers)) { g.wrongAnswers = t.wrongAnswers.slice(); }
         g.runnerCount = Number(t.runnerCount ?? g.runnerCount ?? TEAM_SIZE);
         g.currentRunner = Number(t.runner ?? g.currentRunner ?? 1);
       });
