@@ -525,6 +525,60 @@
       `;
     }
 
+    
+    async function restartNextRoundOnBoard() {
+      const nextMaxHp = Number(state.maxHp || 10000);
+      lastLocalActionAt = Date.now();
+      lastStartActionAt = Date.now();
+      state.maxHp = nextMaxHp;
+      state.hp = nextMaxHp;
+      state.started = true;
+      state.paused = false;
+      state.ended = false;
+      state.monsterHit = false;
+      state.bannerText = "新回合開始（巨獸血量 " + nextMaxHp.toLocaleString() + "）！各組平板準備開戰！";
+      state.groups = initGroups().map((g, idx) => {
+        const prev = state.groups[idx];
+        return Object.assign({}, g, {
+          runnerCount: prev && prev.runnerCount ? prev.runnerCount : TEAM_SIZE,
+          currentRunner: 1,
+          damage: 0,
+          wrongAnswers: []
+        });
+      });
+      render();
+
+      if (typeof ROOM_ID !== "undefined") {
+        try {
+          const res = await fetch("/api/battle-room", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              room: ROOM_ID,
+              action: "reset",
+              maxHp: nextMaxHp,
+              hp: nextMaxHp,
+              started: true,
+              ended: false,
+              paused: false
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            lastLocalActionAt = Date.now();
+            lastStartActionAt = Date.now();
+            applyServerRoomState(data);
+            state.ended = false;
+            state.started = true;
+            state.paused = false;
+            render();
+          }
+        } catch (err) {
+          console.error("restartNextRoundOnBoard error:", err);
+        }
+      }
+    }
+
     function render() {
       const root = document.getElementById('app');
       if (!root) return;
@@ -566,7 +620,7 @@
       if (Date.now() - lastStartActionAt >= 4000) {
         state.started = Boolean(data.started);
       }
-      if (Date.now() - lastLocalActionAt >= 3000 || Boolean(data.ended) === false) {
+      if (Date.now() - lastLocalActionAt >= 4000) {
         state.ended = Boolean(data.ended);
       }
       data.teams.forEach((t, idx) => {
