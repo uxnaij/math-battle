@@ -447,8 +447,6 @@
                       <button type="button" onclick="applyManualHit(${g.id}, 240)" ${state.paused ? 'disabled' : ''} class="w-full py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-black text-xs xl:text-sm cursor-pointer transition">⚔️ 推進棒次（+240）</button>
                     </div>
                   </div>
-                
-          ${renderLiveWrongPanel(state.groups)}
         </div>
               `;
             }).join('')}
@@ -484,7 +482,50 @@
       `;
     }
 
-    function render() {
+    
+    function renderSummary() {
+      const sorted = [...state.groups].sort((a, b) => Number(b.damage || 0) - Number(a.damage || 0));
+      const mvp = sorted[0] || { name: "第一組", team: "", damage: 0 };
+
+      return `
+        <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col justify-center gap-5 py-2">
+          <div class="bg-slate-900/95 border-2 border-amber-400/60 rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
+            <div>
+              <div class="text-amber-300 text-sm font-black tracking-wider uppercase">CLASSROOM LEADERBOARD · 五組輸出總結算</div>
+              <h1 class="text-3xl md:text-5xl font-black text-white mt-1">
+                ${Number(state.hp) <= 0 ? "🎉 括號混沌巨獸已被全班合力擊敗！" : "🏆 本回合各組輸出傷害排行榜"}
+              </h1>
+              <p class="text-slate-200 text-lg md:text-xl mt-2">
+                全班最高輸出：👑 <span class="text-amber-300 font-black">${escSummaryText(mvp.name)}（${escSummaryText(mvp.team)}）</span>，累積造成 <span class="text-rose-400 font-black">${Number(mvp.damage || 0).toLocaleString()}</span> 點傷害！
+              </p>
+            </div>
+            <button type="button" onclick="restartNextRoundOnBoard();"
+              class="px-6 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xl cursor-pointer shadow-lg">
+              🔄 開啟下一回合
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            ${sorted.map((g, idx) => `
+              <div class="rounded-3xl p-5 border-2 flex flex-col justify-between ${idx === 0 ? "bg-amber-500/15 border-amber-400 scale-[1.02]" : "bg-slate-900/90 border-slate-700"}">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-black text-xl text-white">${idx === 0 && Number(g.damage || 0) > 0 ? "👑 " : "#" + (idx + 1) + " "}${escSummaryText(g.name)}</span>
+                    <span class="text-xs font-black px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">${escSummaryText(g.team)}</span>
+                  </div>
+                  <div class="text-3xl font-black text-rose-400 mt-3">${Number(g.damage || 0).toLocaleString()}</div>
+                  <div class="text-xs text-slate-400 font-bold mt-0.5">總輸出傷害</div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+
+          ${renderWrongSummaryCards(sorted)}
+        </div>
+      `;
+    }
+
+    function render()
       const root = document.getElementById('app');
       root.innerHTML = state.ended ? renderSummary() : renderBoard();
       if (!state.ended) {
