@@ -164,6 +164,7 @@
       paused: false,
       ended: false,
       submittingAnswer: false,
+      frozenUntil: 0,
       selectedGroupId: 1,
       playerLabel: "",
       maxHp: 10000,
@@ -221,6 +222,7 @@
     function backToJoin() {
       state.joined = false;
       state.submittingAnswer = false;
+      state.frozenUntil = 0;
       render();
     }
 
@@ -311,9 +313,38 @@
       }
     }
 
+    
+    let freezeTickerTimer = null;
+
+    function isTabletFrozen() {
+      return Number(state.frozenUntil || 0) > Date.now();
+    }
+
+    function getTabletFreezeRemainingSec() {
+      const ms = Math.max(0, Number(state.frozenUntil || 0) - Date.now());
+      return (ms / 1000).toFixed(1);
+    }
+
+    function triggerTabletFreeze(durationMs = 5000) {
+      state.frozenUntil = Date.now() + durationMs;
+      if (freezeTickerTimer) {
+        clearInterval(freezeTickerTimer);
+      }
+      freezeTickerTimer = setInterval(() => {
+        if (!isTabletFrozen()) {
+          state.frozenUntil = 0;
+          clearInterval(freezeTickerTimer);
+          freezeTickerTimer = null;
+        }
+        if (typeof render === "function" && !isTabletControlFocused()) {
+          render();
+        }
+      }, 100);
+    }
+
     function recordTabletWrongAnswer(grp, chosenVal) { if (!grp || !grp.question) return; if (!Array.isArray(grp.wrongAnswers)) grp.wrongAnswers = []; grp.wrongAnswers.push({ id: grp.question.id || '', category: grp.question.category || '', text: grp.question.text || '', chosen: chosenVal, answer: grp.question.answer, hint: grp.question.hint || '', at: Date.now() }); fetch('/api/battle-room', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: ROOM_ID, action: 'syncQuestion', teamIndex: grp.id - 1, question: grp.question, eliminatedOptions: grp.eliminatedOptions || [], combo: Number(grp.combo || 0), wrongAnswers: grp.wrongAnswers }) }).catch(() => {}); }
     function handleTabletAnswer(chosenValue) {
-      if (!state.started || state.paused || state.ended || !state.joined || state.submittingAnswer) return;
+      if (!state.started || state.paused || state.ended || !state.joined || state.submittingAnswer || isTabletFrozen()) return;
       const g = state.groups.find(item => item.id === state.selectedGroupId);
       if (!g || !g.question) return;
 
@@ -345,6 +376,7 @@
         if (!g.eliminatedOptions.includes(chosenValue)) {
           g.eliminatedOptions.push(chosenValue);
         recordTabletWrongAnswer(g, chosenValue);
+          triggerTabletFreeze(5000);
         }
         state.feedbackOk = false;
         state.feedbackMsg = `再算一次！維持第 ${prevRunner} 棒作答（答對一題換一棒）`;
@@ -481,7 +513,8 @@
         const stars = Number((g.question && g.question.stars) || 1);
         const baseScore = Number((g.question && g.question.baseScore) || stars * 100);
         const estimatedDmg = Math.round(baseScore * comboMult);
-        const canAnswerNow = Boolean(state.started && !state.paused && !state.ended && !state.submittingAnswer);
+        const isFrozenNow = isTabletFrozen();
+        const canAnswerNow = Boolean(state.started && !state.paused && !state.ended && !state.submittingAnswer && !isFrozenNow);
 
         const startedAt = g.question && g.question.startedAt ? Number(g.question.startedAt) : Date.now();
         const elapsedSec = Math.max(0, (Date.now() - startedAt) / 1000);
@@ -586,7 +619,16 @@
               ${statusBanner}
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
-                ${optionsHtml}
+                ${isFrozenNow ? `
+            <div class="mb-4 px-5 py-4 rounded-2xl bg-cyan-950/90 border-2 border-cyan-400/80 shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-4 animate-pulse">
+              <div class="text-4xl md:text-5xl select-none">❄️</div>
+              <div class="text-left">
+                <div class="text-cyan-200 font-black text-lg md:text-xl">答錯冰凍冷卻中！先思考一下再作答</div>
+                <div class="text-cyan-300 text-sm font-bold">解凍倒數：<span class="text-white text-xl font-black tabular-nums">${getTabletFreezeRemainingSec()}</span> 秒</div>
+              </div>
+            </div>
+          ` : ""}
+          ${optionsHtml}
               </div>
             </div>
           </div>
@@ -658,6 +700,7 @@
         state.paused ? 1 : 0,
         state.ended ? 1 : 0,
         state.submittingAnswer ? 1 : 0,
+        isTabletFrozen() ? Math.ceil((state.frozenUntil - Date.now()) / 100) : 0,
         state.hp,
         g ? g.currentRunner : 0,
         g ? g.damage : 0,
