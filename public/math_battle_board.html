@@ -309,10 +309,72 @@
       `;
     }
 
+    
+    function renderKnightSvg(colorHex, accentHex, isLeader) {
+      return `
+        <svg viewBox="0 0 120 130" class="w-16 h-16 md:w-20 md:h-20 mx-auto drop-shadow-md">
+          ${isLeader ? '<path d="M36 18 L44 6 L60 15 L76 6 L84 18 Z" fill="#facc15" stroke="#fef08a" stroke-width="2" />' : ''}
+          <!-- Plume -->
+          <path d="M60 18 Q76 8 84 22 Q70 24 60 22 Z" fill="${accentHex}" />
+          <!-- Helmet -->
+          <path d="M34 52 C34 28, 86 28, 86 52 L84 74 L60 82 L36 74 Z" fill="#cbd5e1" stroke="#334155" stroke-width="3.5" />
+          <!-- Visor slit -->
+          <rect x="42" y="48" width="36" height="9" rx="3" fill="#0f172a" />
+          <circle cx="50" cy="52.5" r="2.5" fill="${accentHex}" />
+          <circle cx="70" cy="52.5" r="2.5" fill="${accentHex}" />
+          <!-- Armor torso -->
+          <path d="M32 82 L88 82 L94 122 L26 122 Z" fill="${colorHex}" stroke="#0f172a" stroke-width="3" />
+          <!-- Sword on right -->
+          <rect x="96" y="46" width="6" height="44" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1.5" />
+          <rect x="91" y="86" width="16" height="4" rx="2" fill="#f59e0b" />
+          <!-- Shield on left -->
+          <path d="M18 82 L38 82 L38 102 C38 112, 28 118, 28 118 C28 118, 18 112, 18 102 Z" fill="${accentHex}" stroke="#f8fafc" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+
+    function cycleMonsterHpPreset() {
+      const presets = [2000, 10000, 12000, 18000, 25000, 30000];
+      const cur = Number(state.maxHp || 10000);
+      const idx = presets.indexOf(cur);
+      const nextHp = presets[(idx + 1) % presets.length];
+      resetBoard(nextHp);
+    }
+
+    function pokeMonsterOnBoard() {
+      state.monsterHit = true;
+      const lines = [
+        "👾 混沌巨獸：別點我！算對分配律才打得到我！",
+        "👾 混沌巨獸：括號外面乘以括號裡面，你真的算對了嗎？",
+        "👾 混沌巨獸：嘻嘻！99 乘以某數拆成 (100 − 1) 才快啦！",
+        "👾 混沌巨獸：五組騎士放馬過來吧！"
+      ];
+      state.bannerText = lines[Math.floor(Math.random() * lines.length)];
+      render();
+      setTimeout(() => {
+        state.monsterHit = false;
+        render();
+      }, 380);
+    }
+
     function renderBoard() {
-      const hpPct = Math.max(0, Math.min(100, (state.hp / state.maxHp) * 100));
-      const sortedRank = [...state.groups].sort((a, b) => b.damage - a.damage);
+      const safeMaxHp = Math.max(1, Number(state.maxHp || 10000));
+      const safeHp = Math.max(0, Number(state.hp ?? safeMaxHp));
+      const hpPct = Math.max(0, Math.min(100, (safeHp / safeMaxHp) * 100));
+      const sortedRank = [...state.groups].sort((a, b) => Number(b.damage || 0) - Number(a.damage || 0));
       const rankMap = new Map(sortedRank.map((g, idx) => [g.id, idx + 1]));
+      const totalWrongs = state.groups.reduce((sum, g) => sum + (Array.isArray(g.wrongAnswers) ? g.wrongAnswers.length : 0), 0);
+
+      const knightColors = [
+        { body: "#e11d48", accent: "#fda4af" },
+        { body: "#0284c7", accent: "#7dd3fc" },
+        { body: "#059669", accent: "#6ee7b7" },
+        { body: "#d97706", accent: "#fcd34d" },
+        { body: "#7c3aed", accent: "#c4b5fd" }
+      ];
+
+      const monsterFill = hpPct > 60 ? "#a855f7" : hpPct > 25 ? "#f97316" : "#ef4444";
 
       return `
         ${state.zoomQr ? `
@@ -329,160 +391,139 @@
               </button>
             </div>
           </div>
-        ` : ''}
+        ` : ""}
 
-        <!-- 頂部：巨獸血條與主控按鈕 -->
-        <div class="bg-slate-900/95 border border-slate-700/80 rounded-3xl px-5 py-3.5 shadow-xl">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3.5 min-w-0">
-              <div class="${state.monsterHit ? 'animate-shake' : 'animate-monster-idle'} w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-800 border border-purple-300/40 flex items-center justify-center shrink-0 shadow-lg">
-                <svg viewBox="0 0 120 120" class="w-11 h-11">
-                  <rect x="20" y="24" width="80" height="76" rx="22" fill="${state.monsterHit ? '#fb7185' : '#a855f7'}" />
-                  <circle cx="44" cy="54" r="9" fill="#fff" />
-                  <circle cx="76" cy="54" r="9" fill="#fff" />
-                  <circle cx="45" cy="55" r="4" fill="#1e1b4b" />
-                  <circle cx="75" cy="55" r="4" fill="#1e1b4b" />
-                  <path d="M38 78 Q60 66 82 78" stroke="#fef08a" stroke-width="5" fill="none" stroke-linecap="round" />
-                </svg>
+        <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col justify-between gap-3">
+          <!-- 頂部：寬版 HP 血條 -->
+          <div class="bg-slate-900/95 border-2 border-slate-700/90 rounded-3xl px-5 py-3 shadow-xl">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div class="flex items-center gap-3">
+                <span class="px-3 py-1 rounded-xl bg-rose-600 text-white font-black text-lg md:text-xl tracking-wide">HP</span>
+                <span class="font-black text-xl md:text-2xl text-rose-300 tabular-nums">
+                  ${safeHp.toLocaleString()} / ${safeMaxHp.toLocaleString()}
+                </span>
+                <span class="text-xs md:text-sm font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums">
+                  ${hpPct.toFixed(0)}%
+                </span>
               </div>
-              <div class="min-w-0">
-                <div class="flex items-center gap-2.5 flex-wrap">
-                  <span class="font-black text-2xl md:text-3xl text-white">括號混沌巨獸 · 大屏戰況看版</span>
-                  <span class="text-sm md:text-base px-3 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/50 text-rose-200 font-black">
-                    HP ${state.hp.toLocaleString()} / ${state.maxHp.toLocaleString()}
-                  </span>
-                </div>
-                <div class="text-sm md:text-base text-amber-200 font-bold truncate mt-1">${state.bannerText}</div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="startBattleRoom();"
+                  class="px-3.5 py-1.5 rounded-xl ${state.started ? "bg-emerald-600/30 text-emerald-300 border border-emerald-500/50" : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"} text-xs md:text-sm font-black cursor-pointer">
+                  ${state.started ? "✓ 對戰進行中" : "▶ 開始對戰"}
+                </button>
+                <button type="button" onclick="state.paused = !state.paused; render();"
+                  class="px-3.5 py-1.5 rounded-xl ${state.paused ? "bg-amber-400 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600"} text-xs md:text-sm font-bold cursor-pointer">
+                  ${state.paused ? "▶ 繼續" : "⏸ 暫停"}
+                </button>
+                <button type="button" onclick="state.ended = true; render();"
+                  class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs md:text-sm font-black cursor-pointer">
+                  🏆 結算排行
+                </button>
               </div>
             </div>
+            <div class="w-full h-6 md:h-7 bg-slate-950 rounded-full overflow-hidden border-2 border-slate-700">
+              <div style="width: ${hpPct}%" class="h-full transition-all duration-300 bg-gradient-to-r from-rose-600 via-amber-400 to-emerald-400"></div>
+            </div>
+          </div>
 
-            <div class="flex items-center gap-2 shrink-0 flex-wrap">
-              <select id="max-hp-select" name="maxHp"
-                onchange="resetBoard(Number(this.value));"
-                aria-label="怪獸血量"
-                class="bg-slate-800 border border-slate-600 text-slate-100 text-sm font-bold rounded-xl px-3 py-2 cursor-pointer">
-          <option value="2000" ${state.maxHp === 2000 ? 'selected' : ''}>血量 2,000（快速測試）</option>
-                <option value="10000" ${state.maxHp === 10000 ? 'selected' : ''}>血量 10,000</option>
-                <option value="12000" ${state.maxHp === 12000 ? 'selected' : ''}>血量 12,000</option>
-                <option value="18000" ${state.maxHp === 18000 ? 'selected' : ''}>血量 18,000</option>
-                <option value="25000" ${state.maxHp === 25000 ? 'selected' : ''}>血量 25,000</option>
-                <option value="30000" ${state.maxHp === 30000 ? 'selected' : ''}>血量 30,000</option>
-              </select>
+          <!-- 中段：左側按鈕列 + 中央巨獸(monster) + 右側對戰狀況欄 -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            <!-- 左側：QR Code 鈕、血量切換鈕、重新開始鈕 -->
+            <div class="lg:col-span-2 flex flex-row lg:flex-col justify-center gap-2.5">
               <button type="button" onclick="state.zoomQr = true; render();"
-                class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-black cursor-pointer">
-                🔍 放大 QR Code
+                class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
+                <span class="text-xl">📱</span>
+                <span>QR Code</span>
               </button>
-                            <button type="button" onclick="startBattleRoom();"
-                class="px-3.5 py-2 rounded-xl ${state.started ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/50' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'} text-sm font-black cursor-pointer">
-                ${state.started ? '✓ 對戰進行中' : '▶ 開始對戰'}
+
+              <button type="button" onclick="cycleMonsterHpPreset();"
+                class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
+                <span class="text-xl">❤️</span>
+                <span>血量 ${(safeMaxHp / 1000)}K</span>
               </button>
-              <button type="button" onclick="state.paused = !state.paused; render();"
-                class="px-3.5 py-2 rounded-xl ${state.paused ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600'} text-sm font-bold cursor-pointer">
-                ${state.paused ? '▶ 繼續' : '⏸ 暫停'}
-              </button>
-              <button type="button" onclick="state.ended = true; render();"
-                class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black cursor-pointer">
-                🏆 結算排行
-              </button>
+
               <button type="button" onclick="resetBoard();"
-                class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm font-bold cursor-pointer">
-                ↺
+                class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
+                <span class="text-xl">↺</span>
+                <span>重新開始</span>
               </button>
+            </div>
+
+            <!-- 中央：大型 Monster 互動區 -->
+            <div class="lg:col-span-6 bg-slate-900/90 border-2 border-purple-500/50 rounded-3xl p-4 flex flex-col items-center justify-center relative shadow-2xl min-h-[250px]">
+              <div onclick="pokeMonsterOnBoard();" title="點擊巨獸互動"
+                class="${state.monsterHit ? "animate-shake" : "animate-monster-idle"} cursor-pointer select-none flex flex-col items-center">
+                <svg viewBox="0 0 220 180" class="w-48 h-40 md:w-64 md:h-52">
+                  <!-- Horns / Spikes -->
+                  <polygon points="48,42 32,12 68,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
+                  <polygon points="172,42 188,12 152,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
+                  <!-- Big Monster Head/Body -->
+                  <ellipse cx="110" cy="96" rx="78" ry="64" fill="${monsterFill}" stroke="#f8fafc" stroke-width="4" />
+                  <!-- Angry / Determined Eyes -->
+                  <path d="M62 76 L94 86 L62 94 Z" fill="#fff" />
+                  <path d="M158 76 L126 86 L158 94 Z" fill="#fff" />
+                  <circle cx="76" cy="85" r="5" fill="#0f172a" />
+                  <circle cx="144" cy="85" r="5" fill="#0f172a" />
+                  <!-- Mouth -->
+                  <path d="M74 122 Q110 104 146 122" stroke="#fef08a" stroke-width="6" fill="none" stroke-linecap="round" />
+                </svg>
+                <div class="text-2xl md:text-3xl font-black tracking-wider text-white -mt-1">MONSTER</div>
+              </div>
+              <div class="mt-1 text-xs text-purple-200/80 font-bold">👆 點擊巨獸可觸發互動反應</div>
+            </div>
+
+            <!-- 右側：對戰狀況欄 -->
+            <div class="lg:col-span-4 bg-slate-900/95 border-2 border-sky-500/50 rounded-3xl p-4 flex flex-col justify-between gap-2.5 shadow-xl">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="font-black text-base md:text-lg text-sky-300">📋 對戰狀況欄</span>
+                <button type="button" onclick="toggleWrongDrawerOnBoard();"
+                  class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-black cursor-pointer">
+                  ${state.showWrongDrawer ? "隱藏錯題" : "錯題 (" + totalWrongs + ")"}
+                </button>
+              </div>
+              <div class="text-sm font-bold text-amber-200 bg-slate-950/80 border border-slate-800 rounded-2xl p-3 leading-relaxed">
+                ${escSummaryText(state.bannerText)}
+              </div>
+              <div class="text-xs text-slate-300 space-y-1 bg-slate-950/60 rounded-2xl p-3 border border-slate-800/80">
+                <div>狀態：${state.paused ? "⏸ 暫停中" : state.started ? "⚔️ 戰鬥進行中" : "⏳ 等待開始"}</div>
+                <div>累計錯題：${totalWrongs} 題</div>
+              </div>
             </div>
           </div>
 
-          <div class="w-full h-4 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-2.5">
-            <div style="width: ${hpPct}%" class="h-full transition-all duration-300 bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400"></div>
-          </div>
-        </div>
+          <!-- 錯題即時面板（可收合） -->
+          ${renderLiveWrongPanel(state.groups)}
 
-        <!-- 主體：左側五組即時排行＋接力進度，右側 QR Code 掃碼區 -->
-        <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-          <div class="lg:col-span-9 grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-            ${state.groups.map(g => {
+          <!-- 下方：五組騎士角色 + 輸出傷害 -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+            ${state.groups.map((g, idx) => {
               const rank = rankMap.get(g.id);
               const maxRunners = g.runnerCount || TEAM_SIZE;
-              const isUltimateReady = g.currentRunner >= maxRunners;
-
+              const kc = knightColors[idx % knightColors.length];
               return `
-                <div class="bg-slate-900/95 border-2 ${g.border} rounded-3xl flex flex-col justify-between overflow-hidden shadow-xl">
-                  <div class="bg-gradient-to-r ${g.headerBg} px-3.5 py-2.5 text-white">
-                    <div class="flex items-center justify-between gap-1">
-                      <span class="font-black text-xl">${rank === 1 && g.damage > 0 ? '👑 ' : `#${rank} `}${g.name}</span>
-                      <span class="text-xs font-black bg-black/30 px-2 py-0.5 rounded-lg">${g.team}</span>
-                    </div>
+                <div onclick="applyManualHit(${g.id}, 240);" title="點擊為 ${escSummaryText(g.name)} 推進棒次並輸出"
+                  class="bg-slate-900/95 border-2 ${g.border} hover:scale-[1.02] transition rounded-3xl p-3 flex flex-col items-center text-center gap-1.5 shadow-xl cursor-pointer">
+                  <div class="text-xs font-black text-slate-300">
+                    ${rank === 1 && Number(g.damage || 0) > 0 ? "👑 " : "#" + rank + " "}${escSummaryText(g.name)} · ${escSummaryText(g.team)}
                   </div>
-
-                  <div class="p-3.5 flex-1 flex flex-col justify-between gap-3">
-                    <div>
-                      <div class="text-xs text-slate-400 font-bold">累積輸出傷害</div>
-                      <div class="text-3xl xl:text-4xl font-black text-rose-400 mt-0.5">${g.damage.toLocaleString()}</div>
-                                          </div>
-
-                    <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-2.5">
-                      <div class="flex items-center justify-between text-xs font-black mb-1.5">
-                        <span class="${isUltimateReady ? 'text-amber-300 animate-pulse' : 'text-slate-200'}">
-                          ${isUltimateReady ? `💥 第 ${g.currentRunner}/${maxRunners} 棒（大招）` : `🏃 第 ${g.currentRunner}/${maxRunners} 棒`}
-                        </span>
-                        <div class="flex items-center gap-1">
-                          <button type="button" onclick="adjustRunnerCount(${g.id}, -1)" title="減少本組棒數"
-                            class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-black cursor-pointer">−</button>
-                          <button type="button" onclick="adjustRunnerCount(${g.id}, 1)" title="增加本組棒數"
-                            class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-black cursor-pointer">＋</button>
-                        </div>
-                      </div>
-                      <div class="flex flex-wrap gap-1">
-                        ${Array.from({ length: maxRunners }, (_, idx) => {
-                          const num = idx + 1;
-                          const done = num < g.currentRunner;
-                          const active = num === g.currentRunner;
-                          return `<span class="w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center ${
-                            done ? 'bg-emerald-500 text-slate-950' : active ? 'bg-amber-400 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-slate-500'
-                          }">${num}</span>`;
-                        }).join('')}
-                      </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 gap-1.5">
-                      <button type="button" onclick="applyManualHit(${g.id}, 240)" ${state.paused ? 'disabled' : ''} class="w-full py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-black text-xs xl:text-sm cursor-pointer transition">⚔️ 推進棒次（+240）</button>
-                    </div>
+                  <div class="text-xs font-black text-amber-300">輸出</div>
+                  <div class="text-2xl md:text-3xl font-black text-rose-400 tabular-nums leading-none">
+                    ${Number(g.damage || 0).toLocaleString()}
                   </div>
-        </div>
+                  <div class="my-0.5">
+                    ${renderKnightSvg(kc.body, kc.accent, rank === 1 && Number(g.damage || 0) > 0)}
+                  </div>
+                  <div class="text-[11px] font-bold text-slate-300 bg-slate-950/80 px-2.5 py-0.5 rounded-full border border-slate-800">
+                    第 ${g.currentRunner}/${maxRunners} 棒
+                  </div>
+                </div>
               `;
-            }).join('')}
-          </div>
-
-          <!-- 右側常駐 QR Code 掃碼區 -->
-          <div class="lg:col-span-3 bg-slate-900/95 border-2 border-emerald-500/60 rounded-3xl p-4 flex flex-col items-center justify-between text-center gap-3 shadow-xl">
-            <div>
-              <div class="inline-block px-3 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-black">
-                TABLET ENTRY
-              </div>
-              <h2 class="text-xl font-black text-white mt-1.5">📱 平板掃碼加入</h2>
-              <p class="text-xs text-slate-300 mt-1">學生免打網址，平板相機掃描直接選組作答</p>
-            </div>
-
-            <div onclick="state.zoomQr = true; render();" title="點擊放大 QR Code"
-              class="bg-white p-3.5 rounded-2xl shadow-lg cursor-pointer hover:scale-[1.03] transition">
-              ${state.showQr ? `<div id="board-qr-side" class="w-64 shrink-0 bg-slate-900/90 border border-slate-700 rounded-3xl p-4 flex flex-col items-center justify-center gap-2">
-                <div class="text-xs font-black text-sky-300 tracking-wide">📱 平板加入掃描</div>
-                <canvas id="board-qr-canvas" width="168" height="168" class="rounded-2xl bg-white p-2"></canvas>
-                <div id="board-qr-url" class="text-[11px] text-slate-400 break-all text-center"></div>
-              </div>` : ""}
-
-            <div class="w-full">
-              <div id="board-qr-url" class="text-[11px] text-slate-400 break-all select-all bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 rounded-xl"></div>
-              <button type="button" onclick="state.zoomQr = true; render();"
-                class="mt-2 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer">
-                🔍 點擊放大讓後排掃描
-              </button>
-            </div>
+            }).join("")}
           </div>
         </div>
       `;
     }
 
-    
     function renderSummary() {
       const sorted = [...state.groups].sort((a, b) => Number(b.damage || 0) - Number(a.damage || 0));
       const mvp = sorted[0] || { name: "第一組", team: "", damage: 0 };
