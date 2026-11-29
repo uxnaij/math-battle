@@ -202,136 +202,28 @@
 
     function renderSummaryWrongDetails(sortedGroups) {
       const list = Array.isArray(sortedGroups) ? sortedGroups : [];
-      return `
-        <div class="bg-slate-900/95 border border-rose-500/50 rounded-3xl p-6 shadow-xl">
-          <div class="text-xl font-black text-rose-300 mb-4">❌ 各組錯題統計與明細</div>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${list.map((grp, idx) => {
-              const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
-              const itemsHtml = wrongs.length
-                ? wrongs.map((w, k) => `
-                    <div class="p-3 rounded-xl bg-slate-950/85 border border-slate-800 text-xs space-y-1">
-                      <div class="font-bold text-slate-100">${k + 1}. ${escSummaryText(w.text || w.id || "題目")}</div>
-                      <div class="text-rose-300">作答：${escSummaryText(w.chosen ?? "-")} ｜ 正解：${escSummaryText(w.answer ?? "-")}</div>
-                      ${w.hint ? `<div class="text-amber-300">提示：${escSummaryText(w.hint)}</div>` : ""}
-                    </div>
-                  `).join("")
-                : `<div class="text-xs text-emerald-300 font-bold">本組目前錯錯題！</div>`;
-              return `
-                <div class="p-4 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
-                  <div class="font-black text-base text-white flex items-center justify-between">
-                    <span>${escSummaryText(grp.name || ("第" + (idx + 1) + "組"))}（${escSummaryText(grp.team || "")}）</span>
-                    <span class="text-rose-400">錯 ${wrongs.length} 題</span>
-                  </div>
-                  <div class="space-y-2">${itemsHtml}
+      return list.map((grp, idx) => {
+        const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
+        const itemsHtml = wrongs.length
+          ? wrongs.map((w, k) => `
+              <div class="p-3 rounded-xl bg-slate-950/85 border border-slate-800 text-xs space-y-1">
+                <div class="font-bold text-slate-100">${k + 1}. ${escSummaryText(w.text || w.id || "題目")}</div>
+                <div class="text-rose-300">作答：${escSummaryText(w.chosen ?? "-")} ｜ 正解：${escSummaryText(w.answer ?? "-")}</div>
+                ${w.hint ? `<div class="text-amber-300">提示：${escSummaryText(w.hint)}</div>` : ""}
+              </div>
+            `).join("")
+          : `<div class="text-xs text-emerald-300 font-bold">本組目前無錯題！</div>`;
+        return `
+          <div class="p-4 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
+            <div class="font-black text-base text-white flex items-center justify-between">
+              <span>${escSummaryText(grp.name || ("第" + (idx + 1) + "組"))}（${escSummaryText(grp.team || "")}）</span>
+              <span class="text-rose-400">錯 ${wrongs.length} 題</span>
+            </div>
+            <div class="space-y-2">${itemsHtml}</div>
           </div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      `;
+        `;
+      }).join("");
     }
-
-    
-    function startBattleRoom() {
-      if (typeof lastLocalActionAt !== "undefined") {
-        lastLocalActionAt = Date.now();
-      }
-      lastStartActionAt = Date.now();
-      lastStartActionAt = Date.now();
-      state.started = true;
-      state.paused = false;
-      state.ended = false;
-      if (state.hp <= 0) {
-        state.hp = state.maxHp;
-      }
-      state.bannerText = "對戰已開始！各組平板請開始作答！";
-      if (typeof ROOM_ID !== "undefined") {
-        fetch("/api/battle-room", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            room: ROOM_ID,
-            action: "start",
-            started: true,
-            ended: false,
-            paused: false
-          })
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            if (data && typeof applyServerRoomState === "function") {
-              applyServerRoomState(data);
-              if (typeof render === "function") render();
-            }
-          })
-          .catch(() => {});
-      }
-      if (typeof render === "function") {
-        render();
-      }
-    }
-
-    function restartNextRoundOnBoard() {
-      if (typeof lastLocalActionAt !== "undefined") {
-        lastLocalActionAt = Date.now();
-      }
-      state.ended = false;
-      state.paused = false;
-      state.started = true;
-      state.hp = state.maxHp;
-      state.bannerText = "新回合開始！各組平板準備作答！";
-      if (Array.isArray(state.groups)) {
-        state.groups.forEach((g) => {
-          g.damage = 0;
-          g.currentRunner = 1;
-          g.wrongAnswers = [];
-        });
-      }
-      if (typeof ROOM_ID !== "undefined") {
-        fetch("/api/battle-room", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            room: ROOM_ID,
-            action: "reset",
-            maxHp: state.maxHp,
-            hp: state.maxHp,
-            started: true,
-            ended: false,
-            paused: false
-          })
-        }).catch(() => {});
-      }
-      if (typeof render === "function") {
-        render();
-      }
-    }
-
-    
-
-    function escSummary(val) {
-
-
-      return String(val == null ? "" : val)
-
-
-        .replace(/&/g, "&amp;")
-
-
-        .replace(/</g, "&lt;")
-
-
-        .replace(/>/g, "&gt;")
-
-
-        .replace(/"/g, "&quot;");
-
-
-    }
-
-
 
     function renderWrongSummaryCards(sortedGroups) {
       const list = Array.isArray(sortedGroups) ? sortedGroups : [];
