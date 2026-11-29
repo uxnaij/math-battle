@@ -6,7 +6,7 @@ const MAX_HP = 10000;
 interface TeamState {
   name: string;
   damage: number;
-  wrongAnswers?: Array<{ id?: string; text: string; chosen?: string | number; answer?: string | number; category?: string; hint?: string }>;
+  wrongAnswers?: Array<{ id?: string; text: string; chosen?: string | number; answer?: string | number; category?: string; hint?: string; at?: number }>;
   runner: number;
   runnerCount: number;
   combo?: number;
@@ -193,10 +193,19 @@ export async function POST(req: NextRequest) {
           team.wrongAnswers.push(body.wrongAnswer);
         }
         if (Array.isArray(body.wrongAnswers)) {
-          for (const item of body.wrongAnswers) {
-            if (item && typeof item === "object") team.wrongAnswers.push(item);
+      const seen = new Set(
+        team.wrongAnswers.map((x) => String(x?.id || "") + "|" + String(x?.chosen ?? "") + "|" + String(x?.at ?? ""))
+      );
+      for (const item of body.wrongAnswers) {
+        if (item && typeof item === "object") {
+          const key = String(item.id || "") + "|" + String(item.chosen ?? "") + "|" + String(item.at ?? "");
+          if (!seen.has(key)) {
+            seen.add(key);
+            team.wrongAnswers.push(item);
           }
         }
+      }
+    }
         const addCorrect = Math.max(0, Math.floor(Number(body.correctCount ?? 1)));
         team.correctCount = Math.max(0, Math.floor(Number(team.correctCount ?? 0))) + addCorrect;
         state.hp = Math.max(0, state.hp - damage);

@@ -342,7 +342,33 @@
       }, 100);
     }
 
-    function recordTabletWrongAnswer(grp, chosenVal) { if (!grp || !grp.question) return; if (!Array.isArray(grp.wrongAnswers)) grp.wrongAnswers = []; grp.wrongAnswers.push({ id: grp.question.id || '', category: grp.question.category || '', text: grp.question.text || '', chosen: chosenVal, answer: grp.question.answer, hint: grp.question.hint || '', at: Date.now() }); fetch('/api/battle-room', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: ROOM_ID, action: 'syncQuestion', teamIndex: grp.id - 1, question: grp.question, eliminatedOptions: grp.eliminatedOptions || [], combo: Number(grp.combo || 0), wrongAnswers: grp.wrongAnswers }) }).catch(() => {}); }
+    function recordTabletWrongAnswer(grp, chosenVal) {
+      if (!grp || !grp.question) return;
+      if (!Array.isArray(grp.wrongAnswers)) grp.wrongAnswers = [];
+      grp.wrongAnswers.push({
+        id: grp.question.id || "",
+        category: grp.question.category || "",
+        text: grp.question.text || "",
+        chosen: chosenVal,
+        answer: grp.question.answer,
+        hint: grp.question.hint || "",
+        at: Date.now()
+      });
+      fetch("/api/battle-room", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room: ROOM_ID,
+          action: "syncQuestion",
+          teamIndex: grp.id - 1,
+          question: grp.question,
+          eliminatedOptions: grp.eliminatedOptions || [],
+          combo: Number(grp.combo || 0),
+          wrongAnswers: grp.wrongAnswers
+        })
+      }).catch(() => {});
+    }
+
     function handleTabletAnswer(chosenValue) {
       if (!state.started || state.paused || state.ended || !state.joined || state.submittingAnswer || isTabletFrozen()) return;
       const g = state.groups.find(item => item.id === state.selectedGroupId);
