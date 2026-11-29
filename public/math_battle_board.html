@@ -189,6 +189,10 @@
 
     
     function escSummaryText(val) {
+      return escSummaryText(val);
+    }
+
+    function escSummaryText(val) {
       return String(val == null ? "" : val)
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
@@ -232,16 +236,16 @@
               const itemsHtml = wrongs.length
                 ? wrongs.map((w, k) => `
                     <div class="p-3 rounded-xl bg-slate-950/85 border border-slate-800 text-xs space-y-1">
-                      <div class="font-bold text-slate-100">${k + 1}. ${escSummary(w.text || w.id || "題目")}</div>
-                      <div class="text-rose-300">作答：${escSummary(w.chosen ?? "-")} ｜ 正解：${escSummary(w.answer ?? "-")}</div>
-                      ${w.hint ? `<div class="text-amber-300">提示：${escSummary(w.hint)}</div>` : ""}
+                      <div class="font-bold text-slate-100">${k + 1}. ${escSummaryText(w.text || w.id || "題目")}</div>
+                      <div class="text-rose-300">作答：${escSummaryText(w.chosen ?? "-")} ｜ 正解：${escSummaryText(w.answer ?? "-")}</div>
+                      ${w.hint ? `<div class="text-amber-300">提示：${escSummaryText(w.hint)}</div>` : ""}
                     </div>
                   `).join("")
                 : `<div class="text-xs text-emerald-300 font-bold">本組目前無錯題！</div>`;
               return `
                 <div class="p-4 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
                   <div class="font-black text-base text-white flex items-center justify-between">
-                    <span>${escSummary(grp.name || ("第" + (idx + 1) + "組"))}（${escSummary(grp.team || "")}）</span>
+                    <span>${escSummaryText(grp.name || ("第" + (idx + 1) + "組"))}（${escSummaryText(grp.team || "")}）</span>
                     <span class="text-rose-400">錯 ${wrongs.length} 題</span>
                   </div>
                   <div class="space-y-2">${itemsHtml}</div>
