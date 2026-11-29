@@ -63,10 +63,6 @@
       groups: initGroups()
     };
 
-    function getTabletUrl() {
-      return new URL('./math_battle_tablet.html', window.location.href).href;
-    }
-
     function applyManualHit(groupId, baseDamage = 240) {
       if (state.paused || state.ended) return;
       const g = state.groups.find(item => item.id === groupId);
@@ -525,11 +521,17 @@
       `;
     }
 
-    function render()
+    function render() {
       const root = document.getElementById('app');
-      root.innerHTML = state.ended ? renderSummary() : renderBoard();
-      if (!state.ended) {
-        renderQrCodes();
+      if (!root) return;
+      try {
+        root.innerHTML = state.ended ? renderSummary() : renderBoard();
+        if (!state.ended) {
+          renderQrCodes();
+        }
+      } catch (err) {
+        console.error("Board render error:", err);
+        root.innerHTML = '<div class="max-w-3xl mx-auto my-8 p-6 rounded-2xl bg-rose-950/90 border border-rose-500 text-rose-100 font-mono text-sm">大屏渲染錯誤：' + String(err && err.message ? err.message : err) + '</div>';
       }
     }
     const ROOM_ID = (new URLSearchParams(window.location.search).get('room') || '506').trim() || '506';
@@ -589,10 +591,5 @@
     syncRoomFromServer();
     setInterval(syncRoomFromServer, 1500);
   </script>
-<div id="board-wrong-summary" style="max-width:1200px;margin:24px auto;padding:20px;border-radius:16px;background:rgba(15,23,42,0.92);border:1px solid rgba(244,63,94,0.45);color:#f8fafc;">
-  <div style="font-size:18px;font-weight:900;color:#fda4af;margin-bottom:12px;">Wrong Answer Summary by Group</div>
-  <div id="board-wrong-summary-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;"></div>
-</div>
-<script>(function(){function esc(v){return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}function renderW(){var el=document.getElementById("board-wrong-summary-list");if(!el)return;var teams=(window.state&&Array.isArray(window.state.teams))?window.state.teams:(Array.isArray(window.teams)?window.teams:[]);if(!teams.length){el.innerHTML="<div style=\"color:#94a3b8;font-size:14px;\">Waiting for room state...</div>";return;}el.innerHTML=teams.map(function(t,i){var list=Array.isArray(t.wrongAnswers)?t.wrongAnswers: [];var items=list.length?list.map(function(w,k){var h=w.hint?" [Hint: "+esc(w.hint)+"]":"";return "<div style=\"font-size:12px;line-height:1.5;margin-bottom:6px;\">"+(k+1)+". "+esc(w.text||w.id||"Q")+" <span style=\"color:#fda4af;\">(Picked: "+esc(w.chosen??"-")+", Ans: "+esc(w.answer??"-")+")</span><span style=\"color:#fcd34d;\">"+h+"</span></div>";}).join(""):"<div style=\"font-size:12px;color:#6ee7b7;\">No wrong answers yet</div>";return "<div style=\"padding:14px;border-radius:12px;background:rgba(30,41,59,0.88);border:1px solid rgba(71,85,105,0.75);\"><div style=\"font-weight:900;margin-bottom:8px;\">"+esc(t.name||("Group "+(i+1)))+" - Wrong: "+list.length+"</div>"+items+"</div>";}).join("");}setInterval(renderW,1000);if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",renderW);}else{renderW();}})();</script>
 </body>
 </html>
