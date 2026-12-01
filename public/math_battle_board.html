@@ -529,6 +529,28 @@
               <div class="text-sm font-bold text-amber-200 bg-slate-950/80 border border-slate-800 rounded-2xl p-3 leading-relaxed">
                 ${escSummaryText(state.bannerText)}
               </div>
+              
+              <div class="bg-slate-950/75 border border-slate-800 rounded-2xl p-2.5">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-black text-sky-300">🎯 出題模式選擇（同步平板）</span>
+                  <span class="text-[11px] font-bold text-amber-300">${escSummaryText(state.questionMode || '第七單元混和模式')}</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  ${QUESTION_MODES.map(m => {
+                    const active = (state.questionMode || '第七單元混和模式') === m.id;
+                    return `
+                      <button type="button" onclick="setQuestionModeOnBoard('${m.id}');"
+                        class="px-2 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
+                          active
+                            ? 'bg-sky-400 text-slate-950 shadow-sm ring-2 ring-sky-200'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                        }">
+                        ${m.label}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
               <div class="text-xs text-slate-300 space-y-1 bg-slate-950/60 rounded-2xl p-3 border border-slate-800/80">
                 <div>狀態：${state.paused ? "⏸ 暫停中" : state.started ? "⚔️ 戰鬥進行中" : "⏳ 等待開始"}</div>
                 <div>累計錯題：${totalWrongs} 題</div>
