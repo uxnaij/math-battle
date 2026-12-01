@@ -624,7 +624,6 @@
         }).join("");
 
         const qUnit = g.question ? resolveQuestionUnit(g.question) : "";
-        const qUnit = g.question ? resolveQuestionUnit(g.question) : "";
         const qCategory = (g.question && g.question.category) ? (qUnit + " · " + g.question.category) : "計算題";
         const activeModeLabel = currentRoomQuestionMode || "第七單元混和模式";
         const qText = (g.question && g.question.text) ? g.question.text : "等待題目載入中...";
