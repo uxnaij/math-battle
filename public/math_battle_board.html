@@ -55,6 +55,7 @@
       paused: false,
       started: false,
         ended: false,
+      questionMode: '第七單元混和模式',
       showQr: false,
       showWrongDrawer: true,
       zoomQr: false,
@@ -127,6 +128,7 @@
           body: JSON.stringify({
             room: ROOM_ID,
             action: "reset",
+              questionMode: state.questionMode || "第七單元混和模式",
             maxHp: resolvedMaxHp,
             hp: resolvedMaxHp,
             started: true,
@@ -360,6 +362,45 @@
         state.monsterHit = false;
         render();
       }, 380);
+    }
+
+    
+    const QUESTION_MODES = [
+      { id: '7-1', label: '7-1 連除' },
+      { id: '7-2', label: '7-2 多步驟' },
+      { id: '7-3', label: '7-3 運算規則' },
+      { id: '7-4', label: '7-4 分配律' },
+      { id: '7-5', label: '7-5 簡化計算' },
+      { id: '第七單元混和模式', label: '第七單元混和模式' }
+    ];
+
+    async function setQuestionModeOnBoard(modeId) {
+      const nextMode = String(modeId || '第七單元混和模式');
+      lastLocalActionAt = Date.now();
+      state.questionMode = nextMode;
+      state.bannerText = '📚 已切換出題模式：【' + nextMode + '】，平板抽題將自動同步！';
+      render();
+      if (typeof ROOM_ID !== 'undefined') {
+        try {
+          const res = await fetch('/api/battle-room', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              room: ROOM_ID,
+              action: 'setQuestionMode',
+              questionMode: nextMode
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            lastLocalActionAt = Date.now();
+            applyServerRoomState(data);
+            render();
+          }
+        } catch (err) {
+          console.error('setQuestionModeOnBoard error:', err);
+        }
+      }
     }
 
     function renderBoard() {
@@ -708,6 +749,9 @@
       state.maxHp = Number(data.maxHp ?? state.maxHp ?? 10000);
       state.hp = Number(data.hp ?? state.hp);
       state.paused = Boolean(data.paused);
+      if (data.questionMode && Date.now() - lastLocalActionAt >= 3000) {
+        state.questionMode = String(data.questionMode);
+      }
       if (Date.now() - lastStartActionAt >= 4000) {
         state.started = Boolean(data.started);
       }

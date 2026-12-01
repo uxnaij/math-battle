@@ -22,6 +22,7 @@ interface RoomState {
   started: boolean;
   paused: boolean;
   ended: boolean;
+  questionMode?: string;
   teams: TeamState[];
   updatedAt: number;
 }
@@ -41,6 +42,7 @@ function createInitialRoom(room: string): RoomState {
     started: false,
     paused: false,
     ended: false,
+    questionMode: "第七單元混和模式",
     teams: TEAM_NAMES.map((name) => ({
       name,
       damage: 0,
@@ -113,12 +115,20 @@ export async function POST(req: NextRequest) {
   const action = String(body.action || "hit");
   const state = await loadRoom(room);
 
+  if (action === "setQuestionMode") {
+    const nextMode = String(body.questionMode || "第七單元混和模式").trim() || "第七單元混和模式";
+    state.questionMode = nextMode;
+    await saveRoom(state);
+    return NextResponse.json(state);
+  }
+
   if (action === "reset") {
       const nextMaxHp = Math.max(500, Number(body.maxHp ?? state.maxHp ?? MAX_HP));
       const fresh = createInitialRoom(room);
       fresh.maxHp = nextMaxHp;
       fresh.hp = nextMaxHp;
       fresh.ended = false;
+      fresh.questionMode = String(body.questionMode || state.questionMode || "第七單元混和模式");
       fresh.paused = false;
       fresh.started = body.started !== undefined ? Boolean(body.started) : true;
       await saveRoom(fresh);
