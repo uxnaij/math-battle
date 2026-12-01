@@ -208,32 +208,6 @@
       groups: defaultGroups.map(g => Object.assign({}, g, { eliminatedOptions: [], wrongAnswers: [] }))
     };
 
-    let currentRoomQuestionMode = "第七單元混和模式";
-
-    function resolveQuestionUnit(q) {
-      const cat = String((q && q.category) || "");
-      const txt = String((q && q.text) || "");
-      if (cat.startsWith("7-4") || cat.includes("分配律") || cat === "乘加巧算" || cat === "乘減巧算") return "7-4";
-      if (cat.startsWith("7-5") || cat.includes("簡化計算") || cat.includes("湊整") || cat.includes("連減") || cat.includes("抵消") || cat.includes("巧算")) return "7-5";
-      if (cat.startsWith("7-1") || cat.includes("連除") || cat.includes("分層裝箱") || cat.includes("三連除") || (txt.includes("÷") && (txt.match(/÷/g) || []).length >= 2)) return "7-1";
-      if (cat.startsWith("7-3") || cat.includes("混合") || cat.includes("先乘") || cat.includes("括號")) return "7-3";
-      if (cat.startsWith("7-2") || q.isWordProblem) return "7-2";
-      return "7-3";
-    }
-
-    function pickNextQuestion(grp) {
-      const rawPool = Array.isArray(window.BATTLE_QUESTIONS) && window.BATTLE_QUESTIONS.length ? window.BATTLE_QUESTIONS : fallbackQuestions;
-      const mode = String(currentRoomQuestionMode || "第七單元混和模式");
-      let filtered = rawPool;
-      if (mode !== "第七單元混和模式" && ["7-1", "7-2", "7-3", "7-4", "7-5"].includes(mode)) {
-        const matched = rawPool.filter(q => resolveQuestionUnit(q) === mode);
-        if (matched.length > 0) filtered = matched;
-      }
-      const prevId = grp && grp.question ? grp.question.id : null;
-      const candidates = filtered.length > 1 ? filtered.filter(q => q.id !== prevId) : filtered;
-      return candidates[Math.floor(Math.random() * candidates.length)];
-    }
-
     function ensureGroupQuestions() {
       state.groups.forEach(g => {
         if (!g.question || !g.question.text) {
@@ -465,6 +439,9 @@
     function applyServerRoomStateToTablet(data) {
       const keepJoined = Boolean(state.joined);
       if (!data || !Array.isArray(data.teams)) return;
+      if (data.questionMode) {
+        applyQuestionModeFromServer(data.questionMode);
+      }
       if (data.questionMode && String(data.questionMode) !== currentRoomQuestionMode) {
         currentRoomQuestionMode = String(data.questionMode);
         if (typeof state !== "undefined" && Array.isArray(state.groups)) {
@@ -647,7 +624,9 @@
         }).join("");
 
         const qUnit = g.question ? resolveQuestionUnit(g.question) : "";
+        const qUnit = g.question ? resolveQuestionUnit(g.question) : "";
         const qCategory = (g.question && g.question.category) ? (qUnit + " · " + g.question.category) : "計算題";
+        const activeModeLabel = currentRoomQuestionMode || "第七單元混和模式";
         const qText = (g.question && g.question.text) ? g.question.text : "等待題目載入中...";
         const playerPrefix = state.playerLabel ? `${state.playerLabel} · ` : "";
         const starIcons = "★".repeat(Math.max(1, Math.min(5, stars)));
@@ -677,7 +656,7 @@
             <div class="bg-slate-900/95 border border-slate-700/80 rounded-3xl p-5 md:p-7 flex-1 flex flex-col justify-between shadow-2xl">
               <div class="mb-5">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span class="text-xs font-black text-amber-300 uppercase tracking-wider">${qCategory}</span>
+                  <span class="text-xs font-black text-amber-300 uppercase tracking-wider">${qCategory}</span><span class="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">目前出題範圍：${activeModeLabel}</span>
                   <div class="flex items-center gap-2">
                     <span class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-black">難度 ${starIcons}（${stars} 星）</span>
                     <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-black">基礎 ${baseScore} 分</span>
@@ -763,6 +742,67 @@
           </div>
         </div>
       `;
+    }
+
+    
+    let currentRoomQuestionMode = "第七單元混和模式";
+
+    function resolveQuestionUnit(q) {
+      if (!q) return "7-3";
+      const cat = String(q.category || "").trim();
+      const txt = String(q.text || "").trim();
+      if (cat.startsWith("7-1") || cat.includes("連除") || cat.includes("分層裝箱") || cat.includes("三連除") || ((txt.match(/÷/g) || []).length >= 2)) {
+        return "7-1";
+      }
+      if (cat.startsWith("7-4") || cat.includes("分配律") || cat === "乘加巧算" || cat === "乘減巧算") {
+        return "7-4";
+      }
+      if (cat.startsWith("7-5") || cat.includes("簡化計算") || cat.includes("湊整") || cat.includes("連減") || cat.includes("抵消") || cat.includes("巧算")) {
+        return "7-5";
+      }
+      if (cat.startsWith("7-3") || cat.includes("混合") || cat.includes("先乘") || cat.includes("括號")) {
+        return "7-3";
+      }
+      if (cat.startsWith("7-2") || Boolean(q.isWordProblem)) {
+        return "7-2";
+      }
+      return "7-3";
+    }
+
+    function pickNextQuestion(grp) {
+      const rawPool = Array.isArray(window.BATTLE_QUESTIONS) && window.BATTLE_QUESTIONS.length
+        ? window.BATTLE_QUESTIONS
+        : (typeof fallbackQuestions !== "undefined" ? fallbackQuestions : []);
+      const mode = String(currentRoomQuestionMode || "第七單元混和模式").trim();
+      let pool = rawPool;
+
+      if (mode !== "第七單元混和模式" && ["7-1", "7-2", "7-3", "7-4", "7-5"].includes(mode)) {
+        const matched = rawPool.filter(q => resolveQuestionUnit(q) === mode);
+        if (matched.length > 0) {
+          pool = matched;
+        }
+      }
+
+      const prevId = grp && grp.question ? grp.question.id : null;
+      const candidates = pool.length > 1 ? pool.filter(q => q.id !== prevId) : pool;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    function applyQuestionModeFromServer(nextMode) {
+      const normalized = String(nextMode || "第七單元混和模式").trim() || "第七單元混和模式";
+      const changed = normalized !== currentRoomQuestionMode;
+      currentRoomQuestionMode = normalized;
+      if (changed && typeof state !== "undefined" && Array.isArray(state.groups)) {
+        state.groups.forEach(g => {
+          g.question = pickNextQuestion(g);
+          g.eliminatedOptions = [];
+          g.frozenUntil = 0;
+        });
+        if (typeof render === "function") {
+          render();
+        }
+      }
+      return changed;
     }
 
     function render() {
