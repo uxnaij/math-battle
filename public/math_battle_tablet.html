@@ -383,7 +383,7 @@
         // 第七單元混和模式只抽第七單元的題目
         const unit7 = rawPool.filter(q => resolveQuestionUnit(q).startsWith("7-"));
         if (unit7.length > 0) pool = unit7;
-      } else if (["7-1", "7-2", "7-3", "7-4", "7-5", "9-1"].includes(mode)) {
+      } else if (UNIT_MODES.includes(mode)) {
         const matched = rawPool.filter(q => resolveQuestionUnit(q) === mode);
         if (matched.length > 0) pool = matched;
       }
@@ -391,10 +391,26 @@
       return candidates[Math.floor(Math.random() * candidates.length)] || null;
     }
 
+    const UNIT_MODES = ["7-1", "7-2", "7-3", "7-4", "7-5", "9-1"];
+
+    // 題目是否屬於目前的出題範圍（題庫裡沒有該範圍的題目時一律視為符合，避免一直換題）
+    function questionMatchesMode(q, mode) {
+      if (!q || !q.text) return false;
+      const pool = Array.isArray(window.BATTLE_QUESTIONS) ? window.BATTLE_QUESTIONS : [];
+      const unit = resolveQuestionUnit(q);
+      if (mode === DEFAULT_MODE) {
+        return unit.startsWith("7-") || !pool.some(x => resolveQuestionUnit(x).startsWith("7-"));
+      }
+      if (UNIT_MODES.includes(mode)) {
+        return unit === mode || !pool.some(x => resolveQuestionUnit(x) === mode);
+      }
+      return true;
+    }
+
     function ensureMyQuestion() {
       const g = myGroup();
-      if (g.question && g.question.text) return false;
-      g.question = prepareQuestion(pickNextQuestion(null));
+      if (questionMatchesMode(g.question, state.questionMode)) return false;
+      g.question = prepareQuestion(pickNextQuestion(g.question ? g.question.id : null));
       g.eliminatedOptions = [];
       return true;
     }
@@ -403,6 +419,7 @@
     let actionSeq = 0;
     let inFlight = 0;
     let polling = false;
+    let pendingQuestionSync = false;
     let lastError = "";
     async function readHttpError(res) {
       let detail = "";
@@ -434,6 +451,10 @@
         return null;
       } finally {
         inFlight--;
+        if (pendingQuestionSync && inFlight === 0) {
+          pendingQuestionSync = false;
+          setTimeout(syncMyQuestion, 0);
+        }
       }
     }
 
@@ -482,7 +503,14 @@
         g.currentRunner = Number(t.runner || 1);
         g.runnerCount = Number(t.runnerCount || TEAM_SIZE);
 
-        const serverQ = t.question && t.question.text ? t.question : null;
+        let serverQ = t.question && t.question.text ? t.question : null;
+        if (serverQ && g.id === state.selectedGroupId && !questionMatchesMode(serverQ, state.questionMode)) {
+          serverQ = null;
+          if (!roundChanged && !modeChanged) {
+            g.question = null;
+            g.eliminatedOptions = [];
+          }
+        }
         if (serverQ) {
           const same = g.question && g.question.id === serverQ.id && g.question.text === serverQ.text;
           if (!same) g.question = prepareQuestion(serverQ);
@@ -496,9 +524,12 @@
       // 伺服器上還沒有本組題目時，抽一題並同步上去（換平板、重新整理後題目也不會跑掉）
       if (state.joined && !state.ended) {
         const serverMine = data.teams[state.selectedGroupId - 1];
-        const serverHasQ = Boolean(serverMine && serverMine.question && serverMine.question.text);
-        ensureMyQuestion();
-        if (!serverHasQ && inFlight === 0) syncMyQuestion();
+        const serverHasValidQ = Boolean(serverMine && questionMatchesMode(serverMine.question, state.questionMode));
+        const changed = ensureMyQuestion();
+        if (changed || !serverHasValidQ) {
+          if (inFlight === 0) syncMyQuestion();
+          else pendingQuestionSync = true;
+        }
       }
     }
 
