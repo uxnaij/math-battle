@@ -7,12 +7,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
-    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body { margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; background: #0f172a; color: #f8fafc; overflow-x: hidden; }
-    @keyframes monsterIdle {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-6px); }
-    }
+    button { user-select: none; }
+    @keyframes monsterIdle { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-6px); } }
     @keyframes shake {
       0%, 100% { transform: translateX(0); }
       20% { transform: translateX(-8px) rotate(-1.5deg); }
@@ -28,248 +26,343 @@
   <div id="app" class="min-h-screen flex flex-col justify-between p-3 md:p-4 gap-3 bg-gradient-to-b from-slate-950 via-slate-900 to-indigo-950"></div>
 
   <script>
+    const API = '/api/battle-room';
+    const ROOM_ID = (new URLSearchParams(window.location.search).get('room') || '506').trim() || '506';
     const TEAM_SIZE = 6;
-    const ULTIMATE_BONUS_DAMAGE = 1000;
+    const DEFAULT_MODE = '第七單元混和模式';
+    const HP_PRESETS = [2000, 5000, 10000, 12000, 18000, 25000, 30000];
 
     const GROUPS_META = [
-      { id: 1, name: '第 1 組', team: '烈焰隊', badgeBg: 'bg-rose-500', border: 'border-rose-500/80', headerBg: 'from-rose-600 to-rose-800', batonBg: 'bg-rose-500/25 border-rose-400 text-rose-200' },
-      { id: 2, name: '第 2 組', team: '疾風隊', badgeBg: 'bg-sky-500', border: 'border-sky-500/80', headerBg: 'from-sky-600 to-sky-800', batonBg: 'bg-sky-500/25 border-sky-400 text-sky-200' },
-      { id: 3, name: '第 3 組', team: '森靈隊', badgeBg: 'bg-emerald-500', border: 'border-emerald-500/80', headerBg: 'from-emerald-600 to-emerald-800', batonBg: 'bg-emerald-500/25 border-emerald-400 text-emerald-200' },
-      { id: 4, name: '第 4 組', team: '雷光隊', badgeBg: 'bg-amber-500', border: 'border-amber-500/80', headerBg: 'from-amber-600 to-amber-800', batonBg: 'bg-amber-500/25 border-amber-400 text-amber-200' },
-      { id: 5, name: '第 5 組', team: '幻紫隊', badgeBg: 'bg-violet-500', border: 'border-violet-500/80', headerBg: 'from-violet-600 to-violet-800', batonBg: 'bg-violet-500/25 border-violet-400 text-violet-200' }
+      { id: 1, name: '第 1 組', team: '烈焰隊', border: 'border-rose-500/80', bar: 'bg-rose-500' },
+      { id: 2, name: '第 2 組', team: '疾風隊', border: 'border-sky-500/80', bar: 'bg-sky-500' },
+      { id: 3, name: '第 3 組', team: '森靈隊', border: 'border-emerald-500/80', bar: 'bg-emerald-500' },
+      { id: 4, name: '第 4 組', team: '雷光隊', border: 'border-amber-500/80', bar: 'bg-amber-500' },
+      { id: 5, name: '第 5 組', team: '幻紫隊', border: 'border-violet-500/80', bar: 'bg-violet-500' }
+    ];
+
+    const KNIGHT_COLORS = [
+      { body: '#e11d48', accent: '#fda4af' },
+      { body: '#0284c7', accent: '#7dd3fc' },
+      { body: '#059669', accent: '#6ee7b7' },
+      { body: '#d97706', accent: '#fcd34d' },
+      { body: '#7c3aed', accent: '#c4b5fd' }
+    ];
+
+    const QUESTION_MODES = [
+      { id: '7-1', label: '7-1 連除' },
+      { id: '7-2', label: '7-2 多步驟' },
+      { id: '7-3', label: '7-3 運算規則' },
+      { id: '7-4', label: '7-4 分配律' },
+      { id: '7-5', label: '7-5 簡化計算' },
+      { id: DEFAULT_MODE, label: '第七單元混和模式' }
     ];
 
     function initGroups() {
       return GROUPS_META.map(meta => ({
         ...meta,
-        runnerCount: TEAM_SIZE,
         damage: 0,
+        correctCount: 0,
+        wrongCount: 0,
+        combo: 0,
+        maxCombo: 0,
         currentRunner: 1,
-        ultimateCount: 0
+        runnerCount: TEAM_SIZE,
+        wrongAnswers: []
       }));
     }
 
     let state = {
       maxHp: 10000,
       hp: 10000,
-      paused: false,
       started: false,
-        ended: false,
-      questionMode: '第七單元混和模式',
-      showQr: false,
+      paused: false,
+      ended: false,
+      questionMode: DEFAULT_MODE,
+      round: null,
+      connected: true,
       showWrongDrawer: true,
       zoomQr: false,
       monsterHit: false,
-      bannerText: '📱 請各組拿平板掃描右側 QR Code 進入作答，教師也可直接點擊卡片幫各組加分／推進棒次！',
+      bannerText: '📱 請各組拿平板掃描 QR Code 進入作答，準備好後按「開始對戰」！',
       groups: initGroups()
     };
 
-    function applyManualHit(groupId, baseDamage = 240) {
-      if (state.paused || state.ended) return;
-      const g = state.groups.find(item => item.id === groupId);
-      if (!g) return;
-
-      const maxRunners = g.runnerCount || TEAM_SIZE;
-      const isLastRunner = g.currentRunner >= maxRunners;
-      const totalAttempt = baseDamage + (isLastRunner ? ULTIMATE_BONUS_DAMAGE : 0);
-      const actualDmg = Math.min(state.hp, totalAttempt);
-
-      g.damage += actualDmg;
-      state.hp = Math.max(0, state.hp - actualDmg);
-      state.monsterHit = true;
-
-      if (isLastRunner) {
-        g.currentRunner = 1;
-      } else {
-        g.currentRunner += 1;
-        state.bannerText = `⚔️ ${g.name}（${g.team}）推進至第 ${g.currentRunner}/${maxRunners} 棒（造成 ${actualDmg} 傷）！`;
-      }
-
-      setTimeout(() => {
-        state.monsterHit = false;
-        render();
-      }, 360);
-
-      if (state.hp <= 0) {
-        state.ended = true;
-      }
-      render();
+    // ───────── 工具 ─────────
+    function esc(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
-    function adjustRunnerCount(groupId, delta) {
-      const g = state.groups.find(item => item.id === groupId);
-      if (!g) return;
-      const next = Math.max(3, Math.min(8, (g.runnerCount || TEAM_SIZE) + delta));
-      g.runnerCount = next;
-      if (g.currentRunner > next) g.currentRunner = next;
-      render();
+    function fmtTime(ts) {
+      if (!ts) return '';
+      try {
+        return new Date(Number(ts)).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch (_) { return ''; }
     }
 
-    function resetBoard(newMaxHp = state.maxHp) {
-      if (typeof lastLocalActionAt !== "undefined") {
-        lastLocalActionAt = Date.now();
-      }
-      const resolvedMaxHp = Math.max(500, Number(newMaxHp || state.maxHp || 10000));
-      state = {
-        maxHp: resolvedMaxHp,
-        hp: resolvedMaxHp,
-        paused: false,
-        started: true,
-        ended: false,
-        zoomQr: false,
-        monsterHit: false,
-        bannerText: "新回合開始（巨獸血量 " + resolvedMaxHp.toLocaleString() + "）！各組平板準備開戰！",
-        groups: initGroups().map((g) => Object.assign({}, g, { wrongAnswers: [] }))
-      };
-      if (typeof ROOM_ID !== "undefined") {
-        fetch("/api/battle-room", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            room: ROOM_ID,
-            action: "reset",
-              questionMode: state.questionMode || "第七單元混和模式",
-            maxHp: resolvedMaxHp,
-            hp: resolvedMaxHp,
-            started: true,
-            ended: false,
-            paused: false
-          })
-        }).catch(() => {});
-      }
-      render();
+    function fmtPct(v) {
+      return v == null ? '—' : Math.round(v * 100) + '%';
     }
 
-    
-    function toggleQrVisibility() {
-      state.showQr = !state.showQr;
-      if (!state.showQr) {
-        state.zoomQr = false;
-      }
-      if (typeof render === "function") {
-        render();
-      }
+    function getTabletUrl() {
+      const u = new URL('./math_battle_tablet.html', window.location.href);
+      u.searchParams.set('room', ROOM_ID);
+      return u.toString();
     }
 
-    function interactWithMonster() {
-      if (typeof lastLocalActionAt !== "undefined") {
-        lastLocalActionAt = Date.now();
-      }
-      state.monsterHit = true;
-      state.bannerText = "👹 括號混沌巨獸受到警戒！各組快用平板連擊攻击！";
-      if (typeof render === "function") {
-        render();
-      }
-      setTimeout(() => {
-        state.monsterHit = false;
-        if (typeof render === "function") {
-          render();
+    // ───────── 伺服器同步 ─────────
+    // actionSeq / inFlight：老師按按鈕時，避免較舊的輪詢結果把畫面蓋回去
+    let actionSeq = 0;
+    let inFlight = 0;
+    let polling = false;
+    let lastError = "";
+    async function readHttpError(res) {
+      let detail = "";
+      try { const j = await res.json(); detail = j.detail || j.error || ""; } catch (_) {}
+      return "HTTP " + res.status + (detail ? "：" + detail : "");
+    }
+
+
+    function applyServerRoomState(data) {
+      if (!data || !Array.isArray(data.teams)) return;
+      const firstSync = state.round === null;
+      const roundChanged = !firstSync && data.round !== state.round;
+      const hits = [];
+
+      state.round = data.round;
+      state.maxHp = Number(data.maxHp) || 10000;
+      state.hp = Number(data.hp ?? state.maxHp);
+      state.started = Boolean(data.started);
+      state.paused = Boolean(data.paused);
+      state.ended = Boolean(data.ended);
+      state.questionMode = String(data.questionMode || DEFAULT_MODE);
+
+      data.teams.forEach((t, idx) => {
+        const g = state.groups[idx];
+        if (!g) return;
+        const newDamage = Number(t.damage || 0);
+        if (!firstSync && !roundChanged && newDamage > g.damage) {
+          hits.push({ g, dmg: newDamage - g.damage });
         }
-      }, 360);
-    }
+        g.damage = newDamage;
+        g.correctCount = Number(t.correctCount || 0);
+        g.wrongAnswers = Array.isArray(t.wrongAnswers) ? t.wrongAnswers : [];
+        g.wrongCount = Number(t.wrongCount ?? g.wrongAnswers.length);
+        g.combo = Number(t.combo || 0);
+        g.maxCombo = Number(t.maxCombo || 0);
+        g.currentRunner = Number(t.runner || 1);
+        g.runnerCount = Number(t.runnerCount || TEAM_SIZE);
+      });
 
-    function renderQrCodes() {
-      const url = getTabletUrl();
-      const sideBox = document.getElementById('board-qr-side');
-      const sideUrl = document.getElementById('board-qr-url');
-      if (sideUrl) sideUrl.textContent = url;
-      if (sideBox && typeof QRCode !== 'undefined') {
-        sideBox.innerHTML = '';
-        new QRCode(sideBox, { text: url, width: 168, height: 168 });
-      }
-
-      if (state.zoomQr) {
-        const modalBox = document.getElementById('board-qr-modal');
-        const modalUrl = document.getElementById('board-qr-modal-url');
-        if (modalUrl) modalUrl.textContent = url;
-        if (modalBox && typeof QRCode !== 'undefined') {
-          modalBox.innerHTML = '';
-          new QRCode(modalBox, { text: url, width: 280, height: 280 });
-        }
+      if (hits.length) {
+        const top = hits.sort((a, b) => b.dmg - a.dmg)[0];
+        state.bannerText = `⚔️ ${top.g.name}（${top.g.team}）答對！造成 ${top.dmg.toLocaleString()} 點傷害，交棒給第 ${top.g.currentRunner} 棒`;
+        triggerMonsterHit();
       }
     }
 
-    
-    function escBoardText(val) {
-      return escSummaryText(val);
+    async function postAction(action, payload = {}) {
+      actionSeq++;
+      inFlight++;
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ room: ROOM_ID, action, ...payload })
+        });
+        if (!res.ok) throw new Error(await readHttpError(res));
+        const data = await res.json();
+        actionSeq++;
+        applyServerRoomState(data);
+        state.connected = true;
+        lastError = "";
+      } catch (err) {
+        lastError = String((err && err.message) || err);
+        console.error('[board] ' + action + ' error:', err);
+        state.connected = false;
+        state.bannerText = '⚠️ 與伺服器連線失敗，請確認網路後再按一次。';
+      } finally {
+        inFlight--;
+        render();
+      }
     }
 
-    function escSummaryText(val) {
-      return escSummaryText(val);
+    async function syncRoomFromServer() {
+      if (polling || inFlight > 0) return;
+      polling = true;
+      const seq = actionSeq;
+      try {
+        const res = await fetch(API + '?room=' + encodeURIComponent(ROOM_ID), { cache: 'no-store' });
+        if (!res.ok) throw new Error(await readHttpError(res));
+        const data = await res.json();
+        if (seq !== actionSeq || inFlight > 0) return;
+        applyServerRoomState(data);
+        state.connected = true;
+        lastError = "";
+      } catch (err) {
+        lastError = String((err && err.message) || err);
+        console.error('[board] sync error:', err);
+        state.connected = false;
+      } finally {
+        polling = false;
+        renderIfChanged();
+      }
     }
 
-    function escSummaryText(val) {
-      return String(val == null ? "" : val)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    // ───────── 老師操作 ─────────
+    function startBattleRoom() {
+      if (state.started && !state.ended) return;
+      state.started = true;
+      state.paused = false;
+      state.ended = false;
+      state.bannerText = '⚔️ 對戰已開始！各組平板請作答推進棒次！';
+      render();
+      postAction('start');
     }
 
-    function renderSummaryWrongDetails(sortedGroups) {
-      const list = Array.isArray(sortedGroups) ? sortedGroups : [];
-      return list.map((grp, idx) => {
-        const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
-        const itemsHtml = wrongs.length
-          ? wrongs.map((w, k) => `
-              <div class="p-3 rounded-xl bg-slate-950/85 border border-slate-800 text-xs space-y-1">
-                <div class="font-bold text-slate-100">${k + 1}. ${escSummaryText(w.text || w.id || "題目")}</div>
-                <div class="text-rose-300">作答：${escSummaryText(w.chosen ?? "-")} ｜ 正解：${escSummaryText(w.answer ?? "-")}</div>
-                ${w.hint ? `<div class="text-amber-300">提示：${escSummaryText(w.hint)}</div>` : ""}
-              </div>
-            `).join("")
-          : `<div class="text-xs text-emerald-300 font-bold">本組目前無錯題！</div>`;
-        return `
-          <div class="p-4 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
-            <div class="font-black text-base text-white flex items-center justify-between">
-              <span>${escSummaryText(grp.name || ("第" + (idx + 1) + "組"))}（${escSummaryText(grp.team || "")}）</span>
-              <span class="text-rose-400">錯 ${wrongs.length} 題</span>
-            </div>
-            <div class="space-y-2">${itemsHtml}</div>
-          </div>
-        `;
-      }).join("");
+    function togglePause() {
+      const next = !state.paused;
+      state.paused = next;
+      state.bannerText = next ? '⏸ 對戰暫停中，平板暫時無法作答。' : '▶ 對戰繼續！';
+      render();
+      postAction('pause', { paused: next });
     }
 
-    function renderWrongSummaryCards(sortedGroups) {
-      const list = Array.isArray(sortedGroups) ? sortedGroups : [];
+    function endBattle() {
+      state.ended = true;
+      render();
+      postAction('end');
+    }
+
+    function resumeRound() {
+      state.ended = false;
+      state.started = true;
+      state.paused = false;
+      state.bannerText = '▶ 回到本回合，繼續作答！';
+      render();
+      postAction('start');
+    }
+
+    function hasProgress() {
+      return state.groups.some(g => g.damage > 0 || g.wrongCount > 0 || g.correctCount > 0);
+    }
+
+    function resetBoard(newMaxHp = state.maxHp, opts = {}) {
+      const confirmFirst = opts.confirmFirst !== false;
+      if (confirmFirst && hasProgress() && !state.ended &&
+          !window.confirm('確定要重新開始嗎？目前各組的分數與錯題紀錄都會清空。')) {
+        return;
+      }
+      const maxHp = Math.max(500, Number(newMaxHp || state.maxHp || 10000));
+      state.maxHp = maxHp;
+      state.hp = maxHp;
+      state.started = true;
+      state.paused = false;
+      state.ended = false;
+      state.monsterHit = false;
+      state.groups = initGroups();
+      state.bannerText = '新回合開始（巨獸血量 ' + maxHp.toLocaleString() + '）！各組平板準備開戰！';
+      render();
+      postAction('reset', { maxHp, questionMode: state.questionMode, started: true });
+    }
+
+    function restartNextRoundOnBoard() {
+      resetBoard(state.maxHp, { confirmFirst: false });
+    }
+
+    function cycleMonsterHpPreset() {
+      const idx = HP_PRESETS.indexOf(Number(state.maxHp));
+      resetBoard(HP_PRESETS[(idx + 1) % HP_PRESETS.length]);
+    }
+
+    function setQuestionModeOnBoard(modeId) {
+      const nextMode = String(modeId || DEFAULT_MODE);
+      if (nextMode === state.questionMode) return;
+      state.questionMode = nextMode;
+      state.bannerText = '📚 已切換出題模式：【' + nextMode + '】，平板會自動換題！';
+      render();
+      postAction('setQuestionMode', { questionMode: nextMode });
+    }
+
+    function toggleWrongDrawerOnBoard() {
+      state.showWrongDrawer = !state.showWrongDrawer;
+      render();
+    }
+
+    function openQrZoom() { state.zoomQr = true; render(); }
+    function closeQrZoom() { state.zoomQr = false; render(); }
+
+    function triggerMonsterHit() {
+      state.monsterHit = true;
+      setTimeout(() => { state.monsterHit = false; render(); }, 380);
+    }
+
+    function pokeMonsterOnBoard() {
+      const lines = [
+        '👾 混沌巨獸：別點我！算對分配律才打得到我！',
+        '👾 混沌巨獸：括號外面乘以括號裡面，你真的算對了嗎？',
+        '👾 混沌巨獸：嘻嘻！99 乘以某數拆成 (100 − 1) 才快啦！',
+        '👾 混沌巨獸：五組騎士放馬過來吧！'
+      ];
+      state.bannerText = lines[Math.floor(Math.random() * lines.length)];
+      triggerMonsterHit();
+      render();
+    }
+
+    // ───────── 畫面：共用 ─────────
+    function renderKnightSvg(colorHex, accentHex, isLeader) {
       return `
-        <div class="bg-slate-900/95 border border-rose-500/50 rounded-3xl p-6 shadow-xl">
-          <div class="text-xl font-black text-rose-300 mb-4">❌ 各組錯題統計與明細</div>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${list.map((grp, idx) => {
-              const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
-              const itemsHtml = wrongs.length
-                ? wrongs.map((w, k) => `
-                    <div class="p-3 rounded-xl bg-slate-950/85 border border-slate-800 text-xs space-y-1">
-                      <div class="font-bold text-slate-100">${k + 1}. ${escSummaryText(w.text || w.id || "題目")}</div>
-                      <div class="text-rose-300">作答：${escSummaryText(w.chosen ?? "-")} ｜ 正解：${escSummaryText(w.answer ?? "-")}</div>
-                      ${w.hint ? `<div class="text-amber-300">提示：${escSummaryText(w.hint)}</div>` : ""}
-                    </div>
-                  `).join("")
-                : `<div class="text-xs text-emerald-300 font-bold">本組目前無錯題！</div>`;
-              return `
-                <div class="p-4 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
-                  <div class="font-black text-base text-white flex items-center justify-between">
-                    <span>${escSummaryText(grp.name || ("第" + (idx + 1) + "組"))}（${escSummaryText(grp.team || "")}）</span>
-                    <span class="text-rose-400">錯 ${wrongs.length} 題</span>
-                  </div>
-                  <div class="space-y-2">${itemsHtml}</div>
-                </div>
-              `;
-            }).join("")}
+        <svg viewBox="0 0 120 130" class="w-16 h-16 md:w-20 md:h-20 mx-auto drop-shadow-md">
+          ${isLeader ? '<path d="M36 18 L44 6 L60 15 L76 6 L84 18 Z" fill="#facc15" stroke="#fef08a" stroke-width="2" />' : ''}
+          <path d="M60 18 Q76 8 84 22 Q70 24 60 22 Z" fill="${accentHex}" />
+          <path d="M34 52 C34 28, 86 28, 86 52 L84 74 L60 82 L36 74 Z" fill="#cbd5e1" stroke="#334155" stroke-width="3.5" />
+          <rect x="42" y="48" width="36" height="9" rx="3" fill="#0f172a" />
+          <circle cx="50" cy="52.5" r="2.5" fill="${accentHex}" />
+          <circle cx="70" cy="52.5" r="2.5" fill="${accentHex}" />
+          <path d="M32 82 L88 82 L94 122 L26 122 Z" fill="${colorHex}" stroke="#0f172a" stroke-width="3" />
+          <rect x="96" y="46" width="6" height="44" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1.5" />
+          <rect x="91" y="86" width="16" height="4" rx="2" fill="#f59e0b" />
+          <path d="M18 82 L38 82 L38 102 C38 112, 28 118, 28 118 C28 118, 18 112, 18 102 Z" fill="${accentHex}" stroke="#f8fafc" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+    function renderWrongItem(w, num) {
+      return `
+        <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-xs space-y-1">
+          <div class="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-400">
+            <span>#${num} · 第 ${esc(w.runner || '?')} 棒${w.category ? ' · ' + esc(w.category) : ''}</span>
+            <span class="tabular-nums">${esc(fmtTime(w.at))}</span>
           </div>
+          <div class="font-bold text-slate-100 leading-snug">${esc(w.text || w.id || '題目')}</div>
+          <div class="text-rose-300 font-semibold">作答：${esc(w.chosen ?? '-')} ｜ <span class="text-emerald-300">正解：${esc(w.answer ?? '-')}</span></div>
+          ${w.hint ? `<div class="text-amber-300 text-[11px]">💡 ${esc(w.hint)}</div>` : ''}
         </div>
       `;
     }
 
-    function renderLiveWrongPanel(groupsList) {
-      const list = Array.isArray(groupsList) ? groupsList : [];
-      const totalWrongs = list.reduce((sum, g) => sum + (Array.isArray(g.wrongAnswers) ? g.wrongAnswers.length : 0), 0);
+    // 最新的錯題排在最上面，全部可捲動查看
+    function renderWrongList(grp, scrollKey, maxHeightClass) {
+      const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
+      if (!wrongs.length) {
+        return `<div class="text-xs text-emerald-300/90 font-bold py-2">目前無錯題 🎉</div>`;
+      }
+      const items = wrongs.map((w, i) => ({ w, num: i + 1 })).reverse()
+        .map(({ w, num }) => renderWrongItem(w, num)).join('');
+      return `<div data-scroll-key="${scrollKey}" class="space-y-1.5 ${maxHeightClass} overflow-y-auto pr-0.5">${items}</div>`;
+    }
+
+    function renderLiveWrongPanel() {
+      const list = state.groups;
+      const totalWrongs = list.reduce((sum, g) => sum + g.wrongCount, 0);
 
       if (!state.showWrongDrawer) {
         return `
-          <div class="max-w-7xl w-full mx-auto mt-3 flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-rose-500/40">
+          <div class="max-w-7xl w-full mx-auto flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-rose-500/40">
             <span class="text-sm font-black text-rose-300">❌ 各組錯題紀錄（目前共 ${totalWrongs} 題）</span>
             <button type="button" onclick="toggleWrongDrawerOnBoard();"
               class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-black cursor-pointer">
@@ -280,187 +373,75 @@
       }
 
       return `
-        <div class="max-w-7xl w-full mx-auto mt-4 bg-slate-900/95 border border-rose-500/50 rounded-3xl p-5 shadow-xl">
+        <div class="max-w-7xl w-full mx-auto bg-slate-900/95 border border-rose-500/50 rounded-3xl p-4 md:p-5 shadow-xl">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div class="text-lg font-black text-rose-300">❌ 各組錯題即時明細（共 ${totalWrongs} 題）</div>
+            <div class="text-lg font-black text-rose-300">❌ 各組錯題即時明細（共 ${totalWrongs} 題，最新在最上面）</div>
             <button type="button" onclick="toggleWrongDrawerOnBoard();"
               class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">
               收合面板
             </button>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
-            ${list.map((grp, idx) => {
-              const wrongs = Array.isArray(grp.wrongAnswers) ? grp.wrongAnswers : [];
-              const itemsHtml = wrongs.length
-                ? wrongs.slice(-5).map((w, k) => `
-                    <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-xs space-y-1">
-                      <div class="font-bold text-slate-100 leading-snug">${k + 1}. ${escBoardText(w.text || w.id || "題目")}</div>
-                      <div class="text-rose-300 font-semibold">作答：${escBoardText(w.chosen ?? "-")} ｜ 正解：${escBoardText(w.answer ?? "-")}</div>
-                      ${w.hint ? `<div class="text-amber-300 text-[11px]">提示：${escBoardText(w.hint)}</div>` : ""}
-                    </div>
-                  `).join("")
-                : `<div class="text-xs text-emerald-300/90 font-bold py-2">目前無錯題</div>`;
-              return `
-                <div class="p-3.5 rounded-2xl bg-slate-800/85 border border-slate-700 flex flex-col gap-2">
-                  <div class="font-black text-sm text-white flex items-center justify-between gap-1">
-                    <span class="truncate">${escBoardText(grp.name || ("第" + (idx + 1) + "組"))}</span>
-                    <span class="shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">${wrongs.length} 錯</span>
-                  </div>
-                  <div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">${itemsHtml}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            ${list.map((grp, idx) => `
+              <div class="p-3 rounded-2xl bg-slate-800/85 border-t-4 ${grp.border} border-x border-b border-x-slate-700 border-b-slate-700 flex flex-col gap-2">
+                <div class="font-black text-sm text-white flex items-center justify-between gap-1">
+                  <span class="truncate">${esc(grp.name)} · ${esc(grp.team)}</span>
+                  <span class="shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">${grp.wrongCount} 錯</span>
                 </div>
-              `;
-            }).join("")}
+                ${renderWrongList(grp, 'live-' + idx, 'max-h-64')}
+              </div>
+            `).join('')}
           </div>
         </div>
       `;
     }
 
-    
-    function renderKnightSvg(colorHex, accentHex, isLeader) {
-      return `
-        <svg viewBox="0 0 120 130" class="w-16 h-16 md:w-20 md:h-20 mx-auto drop-shadow-md">
-          ${isLeader ? '<path d="M36 18 L44 6 L60 15 L76 6 L84 18 Z" fill="#facc15" stroke="#fef08a" stroke-width="2" />' : ''}
-          <!-- Plume -->
-          <path d="M60 18 Q76 8 84 22 Q70 24 60 22 Z" fill="${accentHex}" />
-          <!-- Helmet -->
-          <path d="M34 52 C34 28, 86 28, 86 52 L84 74 L60 82 L36 74 Z" fill="#cbd5e1" stroke="#334155" stroke-width="3.5" />
-          <!-- Visor slit -->
-          <rect x="42" y="48" width="36" height="9" rx="3" fill="#0f172a" />
-          <circle cx="50" cy="52.5" r="2.5" fill="${accentHex}" />
-          <circle cx="70" cy="52.5" r="2.5" fill="${accentHex}" />
-          <!-- Armor torso -->
-          <path d="M32 82 L88 82 L94 122 L26 122 Z" fill="${colorHex}" stroke="#0f172a" stroke-width="3" />
-          <!-- Sword on right -->
-          <rect x="96" y="46" width="6" height="44" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1.5" />
-          <rect x="91" y="86" width="16" height="4" rx="2" fill="#f59e0b" />
-          <!-- Shield on left -->
-          <path d="M18 82 L38 82 L38 102 C38 112, 28 118, 28 118 C28 118, 18 112, 18 102 Z" fill="${accentHex}" stroke="#f8fafc" stroke-width="2" />
-        </svg>
-      `;
-    }
-
-
-    function cycleMonsterHpPreset() {
-      const presets = [2000, 10000, 12000, 18000, 25000, 30000];
-      const cur = Number(state.maxHp || 10000);
-      const idx = presets.indexOf(cur);
-      const nextHp = presets[(idx + 1) % presets.length];
-      resetBoard(nextHp);
-    }
-
-    function pokeMonsterOnBoard() {
-      state.monsterHit = true;
-      const lines = [
-        "👾 混沌巨獸：別點我！算對分配律才打得到我！",
-        "👾 混沌巨獸：括號外面乘以括號裡面，你真的算對了嗎？",
-        "👾 混沌巨獸：嘻嘻！99 乘以某數拆成 (100 − 1) 才快啦！",
-        "👾 混沌巨獸：五組騎士放馬過來吧！"
-      ];
-      state.bannerText = lines[Math.floor(Math.random() * lines.length)];
-      render();
-      setTimeout(() => {
-        state.monsterHit = false;
-        render();
-      }, 380);
-    }
-
-    
-    const QUESTION_MODES = [
-      { id: '7-1', label: '7-1 連除' },
-      { id: '7-2', label: '7-2 多步驟' },
-      { id: '7-3', label: '7-3 運算規則' },
-      { id: '7-4', label: '7-4 分配律' },
-      { id: '7-5', label: '7-5 簡化計算' },
-      { id: '第七單元混和模式', label: '第七單元混和模式' }
-    ];
-
-    async function setQuestionModeOnBoard(modeId) {
-      const nextMode = String(modeId || '第七單元混和模式');
-      lastLocalActionAt = Date.now();
-      state.questionMode = nextMode;
-      state.bannerText = '📚 已切換出題模式：【' + nextMode + '】，平板抽題將自動同步！';
-      render();
-      if (typeof ROOM_ID !== 'undefined') {
-        try {
-          const res = await fetch('/api/battle-room', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              room: ROOM_ID,
-              action: 'setQuestionMode',
-              questionMode: nextMode
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            lastLocalActionAt = Date.now();
-            applyServerRoomState(data);
-            render();
-          }
-        } catch (err) {
-          console.error('setQuestionModeOnBoard error:', err);
-        }
-      }
-    }
-
+    // ───────── 畫面：對戰看板 ─────────
     function renderBoard() {
       const safeMaxHp = Math.max(1, Number(state.maxHp || 10000));
       const safeHp = Math.max(0, Number(state.hp ?? safeMaxHp));
       const hpPct = Math.max(0, Math.min(100, (safeHp / safeMaxHp) * 100));
-      const sortedRank = [...state.groups].sort((a, b) => Number(b.damage || 0) - Number(a.damage || 0));
+      const sortedRank = [...state.groups].sort((a, b) => b.damage - a.damage);
       const rankMap = new Map(sortedRank.map((g, idx) => [g.id, idx + 1]));
-      const totalWrongs = state.groups.reduce((sum, g) => sum + (Array.isArray(g.wrongAnswers) ? g.wrongAnswers.length : 0), 0);
-
-      const knightColors = [
-        { body: "#e11d48", accent: "#fda4af" },
-        { body: "#0284c7", accent: "#7dd3fc" },
-        { body: "#059669", accent: "#6ee7b7" },
-        { body: "#d97706", accent: "#fcd34d" },
-        { body: "#7c3aed", accent: "#c4b5fd" }
-      ];
-
-      const monsterFill = hpPct > 60 ? "#a855f7" : hpPct > 25 ? "#f97316" : "#ef4444";
+      const totalWrongs = state.groups.reduce((sum, g) => sum + g.wrongCount, 0);
+      const monsterFill = hpPct > 60 ? '#a855f7' : hpPct > 25 ? '#f97316' : '#ef4444';
+      const statusText = !state.started ? '⏳ 等待開始' : state.paused ? '⏸ 暫停中' : '⚔️ 戰鬥進行中';
 
       return `
         ${state.zoomQr ? `
-          <div class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-4"
-            onclick="state.zoomQr = false; render();">
+          <div class="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4" onclick="closeQrZoom();">
             <div class="bg-slate-900 border-2 border-emerald-400 rounded-3xl p-7 max-w-md w-full text-center flex flex-col items-center gap-4 shadow-2xl"
               onclick="event.stopPropagation();">
               <div class="text-2xl font-black text-white">📱 平板掃描 QR Code 進入作答</div>
               <div id="board-qr-modal" class="bg-white p-5 rounded-2xl shadow-lg"></div>
               <div id="board-qr-modal-url" class="text-sm text-emerald-200 font-bold break-all select-all bg-slate-950 px-3.5 py-2.5 rounded-xl w-full"></div>
-              <button type="button" onclick="state.zoomQr = false; render();"
+              <button type="button" onclick="closeQrZoom();"
                 class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-lg cursor-pointer">
                 關閉放大視窗
               </button>
             </div>
           </div>
-        ` : ""}
+        ` : ''}
 
         <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col justify-between gap-3">
-          <!-- 頂部：寬版 HP 血條 -->
+          <!-- 頂部：HP 血條 + 主控按鈕 -->
           <div class="bg-slate-900/95 border-2 border-slate-700/90 rounded-3xl px-5 py-3 shadow-xl">
-            <div class="flex items-center justify-between gap-3 mb-2">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
               <div class="flex items-center gap-3">
                 <span class="px-3 py-1 rounded-xl bg-rose-600 text-white font-black text-lg md:text-xl tracking-wide">HP</span>
-                <span class="font-black text-xl md:text-2xl text-rose-300 tabular-nums">
-                  ${safeHp.toLocaleString()} / ${safeMaxHp.toLocaleString()}
-                </span>
-                <span class="text-xs md:text-sm font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums">
-                  ${hpPct.toFixed(0)}%
-                </span>
+                <span class="font-black text-xl md:text-2xl text-rose-300 tabular-nums">${safeHp.toLocaleString()} / ${safeMaxHp.toLocaleString()}</span>
+                <span class="text-xs md:text-sm font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums">${hpPct.toFixed(0)}%</span>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" onclick="startBattleRoom();"
-                  class="px-3.5 py-1.5 rounded-xl ${state.started ? "bg-emerald-600/30 text-emerald-300 border border-emerald-500/50" : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"} text-xs md:text-sm font-black cursor-pointer">
-                  ${state.started ? "✓ 對戰進行中" : "▶ 開始對戰"}
+                  class="px-3.5 py-1.5 rounded-xl ${state.started ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/50 cursor-default' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'} text-xs md:text-sm font-black">
+                  ${state.started ? '✓ 對戰進行中' : '▶ 開始對戰'}
                 </button>
-                <button type="button" onclick="state.paused = !state.paused; render();"
-                  class="px-3.5 py-1.5 rounded-xl ${state.paused ? "bg-amber-400 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600"} text-xs md:text-sm font-bold cursor-pointer">
-                  ${state.paused ? "▶ 繼續" : "⏸ 暫停"}
+                <button type="button" onclick="togglePause();" ${state.started ? '' : 'disabled'}
+                  class="px-3.5 py-1.5 rounded-xl ${!state.started ? 'bg-slate-800/50 text-slate-500 border border-slate-700 cursor-not-allowed' : state.paused ? 'bg-amber-400 text-slate-950 cursor-pointer' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer'} text-xs md:text-sm font-bold">
+                  ${state.paused ? '▶ 繼續' : '⏸ 暫停'}
                 </button>
-                <button type="button" onclick="state.ended = true; render();"
+                <button type="button" onclick="endBattle();"
                   class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs md:text-sm font-black cursor-pointer">
                   🏆 結算排行
                 </button>
@@ -471,45 +452,34 @@
             </div>
           </div>
 
-          <!-- 中段：左側按鈕列 + 中央巨獸(monster) + 右側對戰狀況欄 -->
+          <!-- 中段：左側按鈕 + 中央巨獸 + 右側狀況欄 -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-            <!-- 左側：QR Code 鈕、血量切換鈕、重新開始鈕 -->
             <div class="lg:col-span-2 flex flex-row lg:flex-col justify-center gap-2.5">
-              <button type="button" onclick="state.zoomQr = true; render();"
+              <button type="button" onclick="openQrZoom();"
                 class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
-                <span class="text-xl">📱</span>
-                <span>QR Code</span>
+                <span class="text-xl">📱</span><span>QR Code</span>
               </button>
-
               <button type="button" onclick="cycleMonsterHpPreset();"
                 class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
-                <span class="text-xl">❤️</span>
-                <span>血量 ${(safeMaxHp / 1000)}K</span>
+                <span class="text-xl">❤️</span><span>血量 ${safeMaxHp / 1000}K</span>
               </button>
-
               <button type="button" onclick="resetBoard();"
                 class="flex-1 lg:flex-none py-3.5 px-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm md:text-base shadow-lg cursor-pointer flex flex-col items-center justify-center gap-1">
-                <span class="text-xl">↺</span>
-                <span>重新開始</span>
+                <span class="text-xl">↺</span><span>重新開始</span>
               </button>
             </div>
 
-            <!-- 中央：大型 Monster 互動區 -->
             <div class="lg:col-span-6 bg-slate-900/90 border-2 border-purple-500/50 rounded-3xl p-4 flex flex-col items-center justify-center relative shadow-2xl min-h-[250px]">
               <div onclick="pokeMonsterOnBoard();" title="點擊巨獸互動"
-                class="${state.monsterHit ? "animate-shake" : "animate-monster-idle"} cursor-pointer select-none flex flex-col items-center">
+                class="${state.monsterHit ? 'animate-shake' : 'animate-monster-idle'} cursor-pointer select-none flex flex-col items-center">
                 <svg viewBox="0 0 220 180" class="w-48 h-40 md:w-64 md:h-52">
-                  <!-- Horns / Spikes -->
                   <polygon points="48,42 32,12 68,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
                   <polygon points="172,42 188,12 152,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
-                  <!-- Big Monster Head/Body -->
                   <ellipse cx="110" cy="96" rx="78" ry="64" fill="${monsterFill}" stroke="#f8fafc" stroke-width="4" />
-                  <!-- Angry / Determined Eyes -->
                   <path d="M62 76 L94 86 L62 94 Z" fill="#fff" />
                   <path d="M158 76 L126 86 L158 94 Z" fill="#fff" />
                   <circle cx="76" cy="85" r="5" fill="#0f172a" />
                   <circle cx="144" cy="85" r="5" fill="#0f172a" />
-                  <!-- Mouth -->
                   <path d="M74 122 Q110 104 146 122" stroke="#fef08a" stroke-width="6" fill="none" stroke-linecap="round" />
                 </svg>
                 <div class="text-2xl md:text-3xl font-black tracking-wider text-white -mt-1">MONSTER</div>
@@ -517,34 +487,30 @@
               <div class="mt-1 text-xs text-purple-200/80 font-bold">👆 點擊巨獸可觸發互動反應</div>
             </div>
 
-            <!-- 右側：對戰狀況欄 -->
             <div class="lg:col-span-4 bg-slate-900/95 border-2 border-sky-500/50 rounded-3xl p-4 flex flex-col justify-between gap-2.5 shadow-xl">
               <div class="flex items-center justify-between border-b border-slate-800 pb-2">
                 <span class="font-black text-base md:text-lg text-sky-300">📋 對戰狀況欄</span>
                 <button type="button" onclick="toggleWrongDrawerOnBoard();"
                   class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-xs font-black cursor-pointer">
-                  ${state.showWrongDrawer ? "隱藏錯題" : "錯題 (" + totalWrongs + ")"}
+                  ${state.showWrongDrawer ? '隱藏錯題' : '錯題 (' + totalWrongs + ')'}
                 </button>
               </div>
               <div class="text-sm font-bold text-amber-200 bg-slate-950/80 border border-slate-800 rounded-2xl p-3 leading-relaxed">
-                ${escSummaryText(state.bannerText)}
+                ${esc(state.bannerText)}
               </div>
-              
               <div class="bg-slate-950/75 border border-slate-800 rounded-2xl p-2.5">
                 <div class="flex items-center justify-between mb-1.5">
                   <span class="text-[11px] font-black text-sky-300">🎯 出題模式選擇（同步平板）</span>
-                  <span class="text-[11px] font-bold text-amber-300">${escSummaryText(state.questionMode || '第七單元混和模式')}</span>
+                  <span class="text-[11px] font-bold text-amber-300">${esc(state.questionMode)}</span>
                 </div>
                 <div class="grid grid-cols-3 gap-1.5">
                   ${QUESTION_MODES.map(m => {
-                    const active = (state.questionMode || '第七單元混和模式') === m.id;
+                    const active = state.questionMode === m.id;
                     return `
                       <button type="button" onclick="setQuestionModeOnBoard('${m.id}');"
-                        class="px-2 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
-                          active
-                            ? 'bg-sky-400 text-slate-950 shadow-sm ring-2 ring-sky-200'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                        }">
+                        class="px-2 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${active
+                          ? 'bg-sky-400 text-slate-950 shadow-sm ring-2 ring-sky-200'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'}">
                         ${m.label}
                       </button>
                     `;
@@ -552,256 +518,299 @@
                 </div>
               </div>
               <div class="text-xs text-slate-300 space-y-1 bg-slate-950/60 rounded-2xl p-3 border border-slate-800/80">
-                <div>狀態：${state.paused ? "⏸ 暫停中" : state.started ? "⚔️ 戰鬥進行中" : "⏳ 等待開始"}</div>
+                <div>狀態：${statusText}　｜　房號：<span class="font-black text-white">${esc(ROOM_ID)}</span></div>
                 <div>累計錯題：${totalWrongs} 題</div>
+                <div>${state.connected ? '<span class="text-emerald-300">● 已連線</span>' : '<span class="text-rose-300">● 連線中斷，重試中…' + (lastError ? '<br>原因：' + esc(lastError) : '') + '</span>'}</div>
               </div>
             </div>
           </div>
 
-          <!-- 錯題即時面板（可收合） -->
-          ${renderLiveWrongPanel(state.groups)}
+          <!-- 錯題即時面板 -->
+          ${renderLiveWrongPanel()}
 
-          <!-- 下方：五組騎士角色 + 輸出傷害 -->
+          <!-- 下方：五組騎士 -->
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
             ${state.groups.map((g, idx) => {
               const rank = rankMap.get(g.id);
-              const maxRunners = g.runnerCount || TEAM_SIZE;
-              const kc = knightColors[idx % knightColors.length];
+              const kc = KNIGHT_COLORS[idx % KNIGHT_COLORS.length];
+              const isLeader = rank === 1 && g.damage > 0;
               return `
-                <div onclick="applyManualHit(${g.id}, 240);" title="點擊為 ${escSummaryText(g.name)} 推進棒次並輸出"
-                  class="bg-slate-900/95 border-2 ${g.border} hover:scale-[1.02] transition rounded-3xl p-3 flex flex-col items-center text-center gap-1.5 shadow-xl cursor-pointer">
-                  <div class="text-xs font-black text-slate-300">
-                    ${rank === 1 && Number(g.damage || 0) > 0 ? "👑 " : "#" + rank + " "}${escSummaryText(g.name)} · ${escSummaryText(g.team)}
-                  </div>
+                <div class="bg-slate-900/95 border-2 ${g.border} rounded-3xl p-3 flex flex-col items-center text-center gap-1.5 shadow-xl">
+                  <div class="text-xs font-black text-slate-300">${isLeader ? '👑 ' : '#' + rank + ' '}${esc(g.name)} · ${esc(g.team)}</div>
                   <div class="text-xs font-black text-amber-300">輸出</div>
-                  <div class="text-2xl md:text-3xl font-black text-rose-400 tabular-nums leading-none">
-                    ${Number(g.damage || 0).toLocaleString()}
-                  </div>
-                  <div class="my-0.5">
-                    ${renderKnightSvg(kc.body, kc.accent, rank === 1 && Number(g.damage || 0) > 0)}
+                  <div class="text-2xl md:text-3xl font-black text-rose-400 tabular-nums leading-none">${g.damage.toLocaleString()}</div>
+                  <div class="my-0.5">${renderKnightSvg(kc.body, kc.accent, isLeader)}</div>
+                  <div class="flex flex-wrap justify-center gap-1 text-[11px] font-bold">
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">✔ ${g.correctCount}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300">✘ ${g.wrongCount}</span>
+                    ${g.combo >= 2 ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔥 ${g.combo}</span>` : ''}
                   </div>
                   <div class="text-[11px] font-bold text-slate-300 bg-slate-950/80 px-2.5 py-0.5 rounded-full border border-slate-800">
-                    第 ${g.currentRunner}/${maxRunners} 棒
+                    第 ${g.currentRunner}/${g.runnerCount} 棒
                   </div>
                 </div>
               `;
-            }).join("")}
+            }).join('')}
           </div>
         </div>
       `;
+    }
+
+    // ───────── 畫面：結算排行 ─────────
+    function computeSummary() {
+      const groups = state.groups.map(g => {
+        const attempts = g.correctCount + g.wrongCount;
+        return { ...g, attempts, accuracy: attempts ? g.correctCount / attempts : null };
+      });
+      const ranked = [...groups].sort((a, b) =>
+        b.damage - a.damage ||
+        b.correctCount - a.correctCount ||
+        (b.accuracy ?? -1) - (a.accuracy ?? -1));
+
+      const totalDamage = groups.reduce((s, g) => s + g.damage, 0);
+      const totalCorrect = groups.reduce((s, g) => s + g.correctCount, 0);
+      const totalWrong = groups.reduce((s, g) => s + g.wrongCount, 0);
+      const classAcc = (totalCorrect + totalWrong) ? totalCorrect / (totalCorrect + totalWrong) : null;
+
+      const mvp = ranked[0] && ranked[0].damage > 0 ? ranked[0] : null;
+      const bestAcc = groups.filter(g => g.attempts >= 3)
+        .sort((a, b) => b.accuracy - a.accuracy || b.correctCount - a.correctCount)[0] || null;
+      const bestCombo = [...groups].sort((a, b) => b.maxCombo - a.maxCombo)[0];
+
+      // 錯題熱點：同一題被錯幾次、哪些組錯、最常見的誤答
+      const hotMap = new Map();
+      const catMap = new Map();
+      groups.forEach(g => g.wrongAnswers.forEach(w => {
+        const key = w.id || w.text;
+        if (!hotMap.has(key)) {
+          hotMap.set(key, { text: w.text, answer: w.answer, hint: w.hint, category: w.category, count: 0, teams: new Set(), choices: new Map() });
+        }
+        const h = hotMap.get(key);
+        h.count++;
+        h.teams.add(g.name);
+        const c = String(w.chosen);
+        h.choices.set(c, (h.choices.get(c) || 0) + 1);
+
+        const cat = w.category || '未分類';
+        catMap.set(cat, (catMap.get(cat) || 0) + 1);
+      }));
+      const hotspots = [...hotMap.values()]
+        .sort((a, b) => b.count - a.count || b.teams.size - a.teams.size)
+        .slice(0, 8);
+      const categories = [...catMap.entries()].sort((a, b) => b[1] - a[1]);
+
+      return { groups, ranked, totalDamage, totalCorrect, totalWrong, classAcc, mvp, bestAcc, bestCombo, hotspots, categories };
+    }
+
+    function medal(idx, g) {
+      if (g.damage <= 0) return '#' + (idx + 1);
+      return ['🥇', '🥈', '🥉'][idx] || '#' + (idx + 1);
     }
 
     function renderSummary() {
-      const sorted = [...state.groups].sort((a, b) => Number(b.damage || 0) - Number(a.damage || 0));
-      const mvp = sorted[0] || { name: "第一組", team: "", damage: 0 };
+      const s = computeSummary();
+      const defeated = Number(state.hp) <= 0;
+      const maxDamage = Math.max(1, ...s.ranked.map(g => g.damage));
+
+      const statTile = (label, value, color) => `
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-700 px-4 py-3">
+          <div class="text-xs font-bold text-slate-400">${label}</div>
+          <div class="text-2xl md:text-3xl font-black tabular-nums ${color}">${value}</div>
+        </div>`;
+
+      const awardCard = (icon, title, g, detail) => `
+        <div class="rounded-2xl bg-slate-900/90 border border-amber-400/40 px-4 py-3 flex items-center gap-3">
+          <div class="text-3xl">${icon}</div>
+          <div>
+            <div class="text-xs font-black text-amber-300">${title}</div>
+            <div class="text-lg font-black text-white">${g ? esc(g.name) + '（' + esc(g.team) + '）' : '—'}</div>
+            <div class="text-xs text-slate-300 font-bold">${g ? detail : '本回合尚無資料'}</div>
+          </div>
+        </div>`;
+
+      const rankingRows = s.ranked.map((g, idx) => `
+        <tr class="${idx === 0 && g.damage > 0 ? 'bg-amber-500/10' : ''} border-t border-slate-800">
+          <td class="py-3 px-3 text-2xl font-black text-center">${medal(idx, g)}</td>
+          <td class="py-3 px-3">
+            <div class="font-black text-white text-base md:text-lg">${esc(g.name)}</div>
+            <div class="text-xs text-slate-400 font-bold">${esc(g.team)}</div>
+          </td>
+          <td class="py-3 px-3 min-w-[180px]">
+            <div class="text-xl md:text-2xl font-black text-rose-400 tabular-nums">${g.damage.toLocaleString()}</div>
+            <div class="mt-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div class="h-full ${g.bar}" style="width:${(g.damage / maxDamage) * 100}%"></div>
+            </div>
+            <div class="text-[11px] text-slate-400 font-bold mt-0.5">占全班 ${s.totalDamage ? Math.round(g.damage / s.totalDamage * 100) : 0}%</div>
+          </td>
+          <td class="py-3 px-3 text-center text-lg font-black text-emerald-300 tabular-nums">${g.correctCount}</td>
+          <td class="py-3 px-3 text-center text-lg font-black text-rose-300 tabular-nums">${g.wrongCount}</td>
+          <td class="py-3 px-3 text-center text-lg font-black text-sky-300 tabular-nums">${fmtPct(g.accuracy)}</td>
+          <td class="py-3 px-3 text-center text-lg font-black text-amber-300 tabular-nums">${g.maxCombo}</td>
+        </tr>
+      `).join('');
+
+      const hotspotHtml = s.hotspots.length ? s.hotspots.map((h, i) => {
+        const topChoice = [...h.choices.entries()].sort((a, b) => b[1] - a[1])[0];
+        return `
+          <div class="p-3.5 rounded-2xl bg-slate-950/85 border border-slate-800 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-bold text-slate-100 text-sm leading-snug">${i + 1}. ${esc(h.text)}</div>
+              <span class="shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-black">錯 ${h.count} 次</span>
+            </div>
+            <div class="text-xs text-slate-400 font-bold">${esc(h.category || '')}${h.category ? ' · ' : ''}出錯組別：${esc([...h.teams].join('、'))}</div>
+            <div class="text-xs font-semibold"><span class="text-rose-300">最常見誤答：${esc(topChoice ? topChoice[0] : '-')}</span>　<span class="text-emerald-300">正解：${esc(h.answer)}</span></div>
+            ${h.hint ? `<div class="text-xs text-amber-300">💡 ${esc(h.hint)}</div>` : ''}
+          </div>`;
+      }).join('') : `<div class="text-sm text-emerald-300 font-bold">全班本回合沒有錯題，太厲害了！🎉</div>`;
+
+      const maxCat = Math.max(1, ...s.categories.map(c => c[1]));
+      const categoryHtml = s.categories.length ? s.categories.map(([cat, n]) => `
+        <div class="flex items-center gap-2 text-xs font-bold">
+          <span class="w-24 shrink-0 truncate text-slate-200">${esc(cat)}</span>
+          <div class="flex-1 h-3 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-rose-500" style="width:${n / maxCat * 100}%"></div></div>
+          <span class="w-8 text-right text-rose-300 tabular-nums">${n}</span>
+        </div>`).join('') : `<div class="text-xs text-slate-400 font-bold">尚無錯題</div>`;
 
       return `
-        <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col justify-center gap-5 py-2">
+        <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col gap-5 py-2">
+          <!-- 標題 -->
           <div class="bg-slate-900/95 border-2 border-amber-400/60 rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
             <div>
-              <div class="text-amber-300 text-sm font-black tracking-wider uppercase">CLASSROOM LEADERBOARD · 五組輸出總結算</div>
+              <div class="text-amber-300 text-sm font-black tracking-wider uppercase">CLASSROOM LEADERBOARD · 第 ${esc(state.round ?? 1)} 回合結算 · 房號 ${esc(ROOM_ID)}</div>
               <h1 class="text-3xl md:text-5xl font-black text-white mt-1">
-                ${Number(state.hp) <= 0 ? "🎉 括號混沌巨獸已被全班合力擊敗！" : "🏆 本回合各組輸出傷害排行榜"}
+                ${defeated ? '🎉 括號混沌巨獸已被全班合力擊敗！' : '🏆 本回合各組輸出排行榜'}
               </h1>
               <p class="text-slate-200 text-lg md:text-xl mt-2">
-                全班最高輸出：👑 <span class="text-amber-300 font-black">${escSummaryText(mvp.name)}（${escSummaryText(mvp.team)}）</span>，累積造成 <span class="text-rose-400 font-black">${Number(mvp.damage || 0).toLocaleString()}</span> 點傷害！
+                ${s.mvp
+                  ? `全班最高輸出：👑 <span class="text-amber-300 font-black">${esc(s.mvp.name)}（${esc(s.mvp.team)}）</span>，累積造成 <span class="text-rose-400 font-black">${s.mvp.damage.toLocaleString()}</span> 點傷害！`
+                  : '本回合還沒有隊伍造成傷害。'}
               </p>
             </div>
-            <button type="button" onclick="restartNextRoundOnBoard();"
-              class="px-6 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xl cursor-pointer shadow-lg">
-              🔄 開啟下一回合
-            </button>
+            <div class="flex flex-col gap-2">
+              <button type="button" onclick="restartNextRoundOnBoard();"
+                class="px-6 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xl cursor-pointer shadow-lg">
+                🔄 開啟下一回合
+              </button>
+              ${!defeated ? `
+                <button type="button" onclick="resumeRound();"
+                  class="px-6 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-black text-sm cursor-pointer">
+                  ↩ 返回本回合繼續作答
+                </button>` : ''}
+            </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
-            ${sorted.map((g, idx) => `
-              <div class="rounded-3xl p-5 border-2 flex flex-col justify-between ${idx === 0 ? "bg-amber-500/15 border-amber-400 scale-[1.02]" : "bg-slate-900/90 border-slate-700"}">
-                <div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-black text-xl text-white">${idx === 0 && Number(g.damage || 0) > 0 ? "👑 " : "#" + (idx + 1) + " "}${escSummaryText(g.name)}</span>
-                    <span class="text-xs font-black px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">${escSummaryText(g.team)}</span>
+          <!-- 全班數據 -->
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+            ${statTile('巨獸剩餘血量', Number(state.hp).toLocaleString() + ' / ' + Number(state.maxHp).toLocaleString(), defeated ? 'text-emerald-300' : 'text-rose-300')}
+            ${statTile('全班總輸出', s.totalDamage.toLocaleString(), 'text-rose-400')}
+            ${statTile('全班答對', s.totalCorrect + ' 題', 'text-emerald-300')}
+            ${statTile('全班答錯', s.totalWrong + ' 次', 'text-rose-300')}
+            ${statTile('全班正確率', fmtPct(s.classAcc), 'text-sky-300')}
+          </div>
+
+          <!-- 獎項 -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            ${awardCard('👑', '最高輸出', s.mvp, s.mvp ? '總輸出 ' + s.mvp.damage.toLocaleString() + ' 點' : '')}
+            ${awardCard('🎯', '最佳正確率（作答 3 次以上）', s.bestAcc, s.bestAcc ? '正確率 ' + fmtPct(s.bestAcc.accuracy) + '（' + s.bestAcc.correctCount + '/' + s.bestAcc.attempts + '）' : '')}
+            ${awardCard('🔥', '最長連擊', s.bestCombo && s.bestCombo.maxCombo > 0 ? s.bestCombo : null, s.bestCombo ? '連續答對 ' + s.bestCombo.maxCombo + ' 題' : '')}
+          </div>
+
+          <!-- 排行表 -->
+          <div class="bg-slate-900/95 border border-slate-700 rounded-3xl p-4 md:p-5 shadow-xl overflow-x-auto">
+            <div class="text-xl font-black text-white mb-2">📊 各組完整戰績</div>
+            <table class="w-full text-left">
+              <thead>
+                <tr class="text-xs text-slate-400 font-black">
+                  <th class="py-2 px-3 text-center">名次</th>
+                  <th class="py-2 px-3">組別</th>
+                  <th class="py-2 px-3">總輸出傷害</th>
+                  <th class="py-2 px-3 text-center">答對</th>
+                  <th class="py-2 px-3 text-center">答錯</th>
+                  <th class="py-2 px-3 text-center">正確率</th>
+                  <th class="py-2 px-3 text-center">最高連擊</th>
+                </tr>
+              </thead>
+              <tbody>${rankingRows}</tbody>
+            </table>
+          </div>
+
+          <!-- 錯題熱點 + 類型分布 -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 bg-slate-900/95 border border-rose-500/50 rounded-3xl p-5 shadow-xl">
+              <div class="text-xl font-black text-rose-300 mb-3">🔥 全班錯題熱點（最需要講解的題目）</div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${hotspotHtml}</div>
+            </div>
+            <div class="bg-slate-900/95 border border-rose-500/50 rounded-3xl p-5 shadow-xl">
+              <div class="text-xl font-black text-rose-300 mb-3">📚 錯題題型分布</div>
+              <div class="space-y-2">${categoryHtml}</div>
+            </div>
+          </div>
+
+          <!-- 各組錯題明細 -->
+          <div class="bg-slate-900/95 border border-rose-500/50 rounded-3xl p-5 shadow-xl">
+            <div class="text-xl font-black text-rose-300 mb-4">❌ 各組錯題明細</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${s.ranked.map(grp => `
+                <div class="p-4 rounded-2xl bg-slate-800/85 border-t-4 ${grp.border} border-x border-b border-x-slate-700 border-b-slate-700 flex flex-col gap-2">
+                  <div class="font-black text-base text-white flex items-center justify-between">
+                    <span>${esc(grp.name)}（${esc(grp.team)}）</span>
+                    <span class="text-rose-400">錯 ${grp.wrongCount} 次</span>
                   </div>
-                  <div class="text-3xl font-black text-rose-400 mt-3">${Number(g.damage || 0).toLocaleString()}</div>
-                  <div class="text-xs text-slate-400 font-bold mt-0.5">總輸出傷害</div>
+                  ${renderWrongList(grp, 'sum-' + grp.id, 'max-h-96')}
                 </div>
-              </div>
-            `).join("")}
+              `).join('')}
+            </div>
           </div>
-
-          ${renderWrongSummaryCards(sorted)}
         </div>
       `;
     }
 
-    
-    async function restartNextRoundOnBoard() {
-      const nextMaxHp = Number(state.maxHp || 10000);
-      lastLocalActionAt = Date.now();
-      lastStartActionAt = Date.now();
-      state.maxHp = nextMaxHp;
-      state.hp = nextMaxHp;
-      state.started = true;
-      state.paused = false;
-      state.ended = false;
-      state.monsterHit = false;
-      state.bannerText = "新回合開始（巨獸血量 " + nextMaxHp.toLocaleString() + "）！各組平板準備開戰！";
-      state.groups = initGroups().map((g, idx) => {
-        const prev = state.groups[idx];
-        return Object.assign({}, g, {
-          runnerCount: prev && prev.runnerCount ? prev.runnerCount : TEAM_SIZE,
-          currentRunner: 1,
-          damage: 0,
-          wrongAnswers: []
-        });
-      });
-      render();
-
-      if (typeof ROOM_ID !== "undefined") {
-        try {
-          const res = await fetch("/api/battle-room", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              room: ROOM_ID,
-              action: "reset",
-              maxHp: nextMaxHp,
-              hp: nextMaxHp,
-              started: true,
-              ended: false,
-              paused: false
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            lastLocalActionAt = Date.now();
-            lastStartActionAt = Date.now();
-            applyServerRoomState(data);
-            state.ended = false;
-            state.started = true;
-            state.paused = false;
-            render();
-          }
-        } catch (err) {
-          console.error("restartNextRoundOnBoard error:", err);
-        }
+    // ───────── 渲染 ─────────
+    function renderQrCodes() {
+      if (!state.zoomQr) return;
+      const url = getTabletUrl();
+      const modalBox = document.getElementById('board-qr-modal');
+      const modalUrl = document.getElementById('board-qr-modal-url');
+      if (modalUrl) modalUrl.textContent = url;
+      if (modalBox && typeof QRCode !== 'undefined') {
+        modalBox.innerHTML = '';
+        new QRCode(modalBox, { text: url, width: 280, height: 280 });
       }
     }
 
-    
-    async function startBattleRoom() {
-      lastLocalActionAt = Date.now();
-      lastStartActionAt = Date.now();
-      state.started = true;
-      state.ended = false;
-      state.paused = false;
-      if (Number(state.hp) <= 0) {
-        state.hp = Number(state.maxHp || 10000);
-      }
-      state.bannerText = "對戰已開始！各組平板請作答推進棒次！";
-      if (typeof render === "function") {
-        render();
-      }
-      if (typeof ROOM_ID !== "undefined") {
-        try {
-          const res = await fetch("/api/battle-room", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              room: ROOM_ID,
-              action: "start",
-              maxHp: Number(state.maxHp || 10000),
-              hp: Number(state.hp || state.maxHp || 10000),
-              started: true,
-              ended: false,
-              paused: false
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            lastLocalActionAt = Date.now();
-            lastStartActionAt = Date.now();
-            applyServerRoomState(data);
-            state.started = true;
-            state.ended = false;
-            if (typeof render === "function") {
-              render();
-            }
-          }
-        } catch (err) {
-          console.error("startBattleRoom error:", err);
-        }
-      }
+    let lastRenderSig = '';
+    function makeSig() {
+      return JSON.stringify([
+        state.maxHp, state.hp, state.started, state.paused, state.ended, state.questionMode, state.round,
+        state.showWrongDrawer, state.zoomQr, state.monsterHit, state.bannerText, state.connected, lastError,
+        state.groups.map(g => [g.damage, g.correctCount, g.wrongCount, g.combo, g.maxCombo, g.currentRunner, g.runnerCount, g.wrongAnswers.length])
+      ]);
     }
 
     function render() {
       const root = document.getElementById('app');
       if (!root) return;
+      // 重畫前記住錯題清單的捲動位置，避免老師正在往下看時被跳回頂端
+      const scrollMap = {};
+      root.querySelectorAll('[data-scroll-key]').forEach(el => { scrollMap[el.dataset.scrollKey] = el.scrollTop; });
       try {
         root.innerHTML = state.ended ? renderSummary() : renderBoard();
-        if (!state.ended) {
-          renderQrCodes();
-        }
+        renderQrCodes();
       } catch (err) {
-        console.error("Board render error:", err);
-        root.innerHTML = '<div class="max-w-3xl mx-auto my-8 p-6 rounded-2xl bg-rose-950/90 border border-rose-500 text-rose-100 font-mono text-sm">大屏渲染錯誤：' + String(err && err.message ? err.message : err) + '</div>';
+        console.error('Board render error:', err);
+        root.innerHTML = '<div class="max-w-3xl mx-auto my-8 p-6 rounded-2xl bg-rose-950/90 border border-rose-500 text-rose-100 font-mono text-sm">大屏渲染錯誤：' + esc(err && err.message ? err.message : err) + '</div>';
       }
-    }
-    const ROOM_ID = (new URLSearchParams(window.location.search).get('room') || '506').trim() || '506';
-    let lastLocalActionAt = 0;
-    let lastStartActionAt = 0;
-
-    function isUserInteractingWithSelect() {
-      const active = document.activeElement;
-      return Boolean(active && active.tagName === 'SELECT');
-    }
-
-    function safeRenderBoard() {
-      if (isUserInteractingWithSelect()) return;
-      render();
-    }
-
-    function getTabletUrl() {
-      const u = new URL('./math_battle_tablet.html', window.location.href);
-      u.searchParams.set('room', ROOM_ID);
-      return u.toString();
-    }
-
-    function applyServerRoomState(data) {
-      if (!data || !Array.isArray(data.teams)) return;
-      state.maxHp = Number(data.maxHp ?? state.maxHp ?? 10000);
-      state.hp = Number(data.hp ?? state.hp);
-      state.paused = Boolean(data.paused);
-      if (data.questionMode && Date.now() - lastLocalActionAt >= 3000) {
-        state.questionMode = String(data.questionMode);
-      }
-      if (Date.now() - lastStartActionAt >= 4000) {
-        state.started = Boolean(data.started);
-      }
-      if (Date.now() - lastLocalActionAt >= 4000) {
-        state.ended = Boolean(data.ended);
-      }
-      data.teams.forEach((t, idx) => {
-        const g = state.groups[idx];
-        if (!g) return;
-        g.damage = Number(t.damage ?? g.damage ?? 0);
-        if (Array.isArray(t.wrongAnswers)) { g.wrongAnswers = t.wrongAnswers.slice(); }
-        g.runnerCount = Number(t.runnerCount ?? g.runnerCount ?? TEAM_SIZE);
-        g.currentRunner = Number(t.runner ?? g.currentRunner ?? 1);
+      root.querySelectorAll('[data-scroll-key]').forEach(el => {
+        const top = scrollMap[el.dataset.scrollKey];
+        if (top != null) el.scrollTop = top;
       });
+      lastRenderSig = makeSig();
     }
 
-    async function syncRoomFromServer() {
-      if (Date.now() - lastLocalActionAt < 1200) return;
-      try {
-        const res = await fetch('/api/battle-room?room=' + encodeURIComponent(ROOM_ID), { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = await res.json();
-        applyServerRoomState(data);
-        safeRenderBoard();
-      } catch (err) {
-        console.error(err);
-      }
+    function renderIfChanged() {
+      if (makeSig() !== lastRenderSig) render();
     }
+
     render();
     syncRoomFromServer();
     setInterval(syncRoomFromServer, 1500);
