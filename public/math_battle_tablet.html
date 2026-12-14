@@ -375,36 +375,36 @@
       return "7-3";
     }
 
+    const UNIT_MODES = ["7-1", "7-2", "7-3", "7-4", "7-5", "9-1"];
+    // 第九單元分節出題：第一節分秒換算、第二節時分與日時換算
+    const SUB_MODES = {
+      "9-1-分秒": q => q.category === "9-1分與秒",
+      "9-1-時日": q => q.category === "9-1時與分" || q.category === "9-1日與時"
+    };
+
+    function questionInMode(q, mode) {
+      if (!q) return false;
+      const unit = resolveQuestionUnit(q);
+      if (mode === DEFAULT_MODE) return unit.startsWith("7-"); // 第七單元混和模式只抽第七單元
+      if (SUB_MODES[mode]) return SUB_MODES[mode](q);
+      if (UNIT_MODES.includes(mode)) return unit === mode;
+      return true;
+    }
+
     function pickNextQuestion(prevId) {
       const rawPool = Array.isArray(window.BATTLE_QUESTIONS) ? window.BATTLE_QUESTIONS : [];
       const mode = String(state.questionMode || DEFAULT_MODE).trim();
-      let pool = rawPool;
-      if (mode === DEFAULT_MODE) {
-        // 第七單元混和模式只抽第七單元的題目
-        const unit7 = rawPool.filter(q => resolveQuestionUnit(q).startsWith("7-"));
-        if (unit7.length > 0) pool = unit7;
-      } else if (UNIT_MODES.includes(mode)) {
-        const matched = rawPool.filter(q => resolveQuestionUnit(q) === mode);
-        if (matched.length > 0) pool = matched;
-      }
+      const matched = rawPool.filter(q => questionInMode(q, mode));
+      const pool = matched.length > 0 ? matched : rawPool;
       const candidates = pool.length > 1 ? pool.filter(q => q.id !== prevId) : pool;
       return candidates[Math.floor(Math.random() * candidates.length)] || null;
     }
-
-    const UNIT_MODES = ["7-1", "7-2", "7-3", "7-4", "7-5", "9-1"];
 
     // 題目是否屬於目前的出題範圍（題庫裡沒有該範圍的題目時一律視為符合，避免一直換題）
     function questionMatchesMode(q, mode) {
       if (!q || !q.text) return false;
       const pool = Array.isArray(window.BATTLE_QUESTIONS) ? window.BATTLE_QUESTIONS : [];
-      const unit = resolveQuestionUnit(q);
-      if (mode === DEFAULT_MODE) {
-        return unit.startsWith("7-") || !pool.some(x => resolveQuestionUnit(x).startsWith("7-"));
-      }
-      if (UNIT_MODES.includes(mode)) {
-        return unit === mode || !pool.some(x => resolveQuestionUnit(x) === mode);
-      }
-      return true;
+      return questionInMode(q, mode) || !pool.some(x => questionInMode(x, mode));
     }
 
     function ensureMyQuestion() {
