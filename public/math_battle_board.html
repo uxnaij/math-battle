@@ -304,8 +304,24 @@
       setTimeout(() => { state.monsterHit = false; render(); }, 380);
     }
 
+    // 出題範圍是 9-1 時間的乘除時，巨獸換成鬧鐘怪獸
+    // 血量 > 60% 綠色、> 25% 橘色、其餘紅色
+    const CLOCK_MONSTER_IMGS = { green: 'monster_clock.png', orange: 'monster_clock_orange.png', red: 'monster_clock_red.png' };
+    Object.values(CLOCK_MONSTER_IMGS).forEach(src => { const img = new Image(); img.src = src; }); // 預先載入，換色時不會閃
+    function isClockMonster() {
+      return String(state.questionMode || '').startsWith('9-1');
+    }
+    function monsterName() {
+      return isClockMonster() ? '鬧鐘怪獸' : '括號混沌巨獸';
+    }
+
     function pokeMonsterOnBoard() {
-      const lines = [
+      const lines = isClockMonster() ? [
+        '⏰ 鬧鐘怪獸：鈴鈴鈴！1 分 = 60 秒，滿 60 要進位喔！',
+        '⏰ 鬧鐘怪獸：秒乘完超過 60 了嗎？別忘了換成分！',
+        '⏰ 鬧鐘怪獸：1 時 = 60 分、1 日 = 24 時，你分得清楚嗎？',
+        '⏰ 鬧鐘怪獸：時間到了還算不出來？我要把你們都叫醒！'
+      ] : [
         '👾 混沌巨獸：別點我！算對分配律才打得到我！',
         '👾 混沌巨獸：括號外面乘以括號裡面，你真的算對了嗎？',
         '👾 混沌巨獸：嘻嘻！99 乘以某數拆成 (100 − 1) 才快啦！',
@@ -408,6 +424,8 @@
       const rankMap = new Map(sortedRank.map((g, idx) => [g.id, idx + 1]));
       const totalWrongs = state.groups.reduce((sum, g) => sum + g.wrongCount, 0);
       const monsterFill = hpPct > 60 ? '#a855f7' : hpPct > 25 ? '#f97316' : '#ef4444';
+      // 鬧鐘怪獸隨血量變色：綠 → 橘 → 紅
+      const clockImg = hpPct > 60 ? CLOCK_MONSTER_IMGS.green : hpPct > 25 ? CLOCK_MONSTER_IMGS.orange : CLOCK_MONSTER_IMGS.red;
       const statusText = !state.started ? '⏳ 等待開始' : state.paused ? '⏸ 暫停中' : '⚔️ 戰鬥進行中';
 
       return `
@@ -475,6 +493,10 @@
             <div class="lg:col-span-6 bg-slate-900/90 border-2 border-purple-500/50 rounded-3xl p-4 flex flex-col items-center justify-center relative shadow-2xl min-h-[250px]">
               <div onclick="pokeMonsterOnBoard();" title="點擊巨獸互動"
                 class="${state.monsterHit ? 'animate-shake' : 'animate-monster-idle'} cursor-pointer select-none flex flex-col items-center">
+                ${isClockMonster() ? `
+                <img src="${clockImg}" alt="鬧鐘怪獸" draggable="false" class="w-56 md:w-72 h-auto" />
+                <div class="text-2xl md:text-3xl font-black tracking-wider text-white mt-1">鬧鐘怪獸</div>
+                ` : `
                 <svg viewBox="0 0 220 180" class="w-48 h-40 md:w-64 md:h-52">
                   <polygon points="48,42 32,12 68,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
                   <polygon points="172,42 188,12 152,30" fill="${monsterFill}" stroke="#f8fafc" stroke-width="3" />
@@ -486,6 +508,7 @@
                   <path d="M74 122 Q110 104 146 122" stroke="#fef08a" stroke-width="6" fill="none" stroke-linecap="round" />
                 </svg>
                 <div class="text-2xl md:text-3xl font-black tracking-wider text-white -mt-1">MONSTER</div>
+                `}
               </div>
               <div class="mt-1 text-xs text-purple-200/80 font-bold">👆 點擊巨獸可觸發互動反應</div>
             </div>
@@ -681,7 +704,7 @@
             <div>
               <div class="text-amber-300 text-sm font-black tracking-wider uppercase">CLASSROOM LEADERBOARD · 第 ${esc(state.round ?? 1)} 回合結算 · 房號 ${esc(ROOM_ID)}</div>
               <h1 class="text-3xl md:text-5xl font-black text-white mt-1">
-                ${defeated ? '🎉 括號混沌巨獸已被全班合力擊敗！' : '🏆 本回合各組輸出排行榜'}
+                ${defeated ? '🎉 ' + monsterName() + '已被全班合力擊敗！' : '🏆 本回合各組輸出排行榜'}
               </h1>
               <p class="text-slate-200 text-lg md:text-xl mt-2">
                 ${s.mvp
