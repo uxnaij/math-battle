@@ -122,9 +122,13 @@ type Meta = {
 type Question = Record<string, unknown>;
 type OptionValue = string | number;
 
+type LastHit = { stars: number; boss: boolean; damage: number; at: number };
+
 type TeamState = {
   damage: number;
   correctCount: number;
+  bossCorrect: number;
+  lastHit: LastHit | null;
   combo: number;
   maxCombo: number;
   runner: number;
@@ -141,6 +145,8 @@ type WrongAnswer = {
   chosen: OptionValue;
   answer: OptionValue;
   hint: string;
+  stars: number;
+  boss: boolean;
   runner: number;
   at: number;
 };
@@ -175,6 +181,8 @@ function defaultTeam(): TeamState {
   return {
     damage: 0,
     correctCount: 0,
+    bossCorrect: 0,
+    lastHit: null,
     combo: 0,
     maxCombo: 0,
     runner: 1,
@@ -220,7 +228,9 @@ function sanitizeQuestion(q: unknown): Question | null {
     isWordProblem: Boolean(src.isWordProblem),
     startedAt: Number(src.startedAt) || Date.now(),
   };
-  if (Number(src.baseScore) > 0) out.baseScore = Number(src.baseScore);
+  if (Number(src.baseScore) > 0) out.baseScore = Math.min(1000, Number(src.baseScore));
+  if (src.boss) out.boss = true;
+  if (src.title) out.title = str(src.title, 60);
   return out;
 }
 
@@ -283,6 +293,9 @@ function buildPayload(
       damage: t.damage,
       correctCount: t.correctCount,
       wrongCount: wrongs[i].length,
+      bossCorrect: t.bossCorrect || 0,
+      bossWrong: wrongs[i].filter((w) => Boolean(w.boss)).length,
+      lastHit: t.lastHit || null,
       combo: t.combo,
       maxCombo: t.maxCombo,
       runner: t.runner,
@@ -416,8 +429,12 @@ export async function POST(req: NextRequest) {
         const hpBefore = computeHp(meta, teams);
         const requested = Math.round(Number(body.damage) || 0);
         const dmg = Math.min(hpBefore, Math.max(0, Math.min(MAX_DAMAGE_PER_HIT, requested)));
+        const stars = Math.min(5, Math.max(1, Math.round(Number(body.stars) || 1)));
         team.damage += dmg;
         team.correctCount += 1;
+        const boss = Boolean(body.boss);
+        if (boss) team.bossCorrect = (team.bossCorrect || 0) + 1;
+        team.lastHit = { stars, boss, damage: dmg, at: now };
         team.combo += 1;
         team.maxCombo = Math.max(team.maxCombo, team.combo);
         team.runner = (team.runner % Math.max(1, team.runnerCount)) + 1;
@@ -445,6 +462,8 @@ export async function POST(req: NextRequest) {
           chosen: scalar(w.chosen),
           answer: scalar(w.answer),
           hint: str(w.hint, 400),
+          stars: Math.min(5, Math.max(1, Math.round(Number(w.stars) || 1))),
+          boss: Boolean(w.boss),
           runner: team.runner,
           at: now,
         };

@@ -27,6 +27,7 @@
     const DEFAULT_MODE = "第七單元混和模式";
     // 同一題答錯：第 1 次冰凍 5 秒、第 2 次 10 秒、第 3 次 15 秒
     const FREEZE_STEP_MS = 5000;
+    // 魔王題（題目資料標記 boss: true）：不會出現在隨機出題，只能由學生按鈕挑戰
     const STORAGE_KEY = "math-battle-tablet:" + ROOM_ID;
 
     // 組名與顏色與大屏一致
@@ -279,7 +280,18 @@
       {"id":"t91-dh-27","stars":2,"tier":"進階","isWordProblem":true,"category":"9-1日與時","text":"1 臺伺服器組裝約需 1 日 9 小時，組裝 8 臺共需幾日幾小時？","options":["約 11 日 0 小時","約 8 日 0 小時","約 10 日 0 小時","約 12 日 0 小時"],"answer":"約 11 日 0 小時","hint":"1 日 × 8 = 8 日；9 時 × 8 = 72 時，72 時 = 3 日 0 時（1日 = 24時），合起來是 11 日 0 時"},
       {"id":"t91-dh-28","stars":2,"tier":"進階","isWordProblem":true,"category":"9-1日與時","text":"畫 1 幅壁畫約需 3 日 18 小時，畫 4 幅約需幾日幾小時？","options":["約 15 日 0 小時","約 12 日 0 小時","約 14 日 0 小時","約 16 日 0 小時"],"answer":"約 15 日 0 小時","hint":"3 日 × 4 = 12 日；18 時 × 4 = 72 時，72 時 = 3 日 0 時（1日 = 24時），合起來是 15 日 0 時"},
       {"id":"t91-dh-29","stars":2,"tier":"進階","isWordProblem":true,"category":"9-1日與時","text":"1 批陶瓷素燒需要 2 日 4 小時，燒 6 批共需要幾日幾小時？","options":["約 13 日 0 小時","約 12 日 0 小時","約 14 日 0 小時","約 13 日 12 小時"],"answer":"約 13 日 0 小時","hint":"2 日 × 6 = 12 日；4 時 × 6 = 24 時，24 時 = 1 日 0 時（1日 = 24時），合起來是 13 日 0 時"},
-      {"id":"t91-dh-30","stars":2,"tier":"進階","isWordProblem":true,"category":"9-1日與時","text":"1 趟海上救援任務約需 1 日 16 小時，出勤 3 趟共需幾日幾小時？","options":["約 5 日 0 小時","約 3 日 0 小時","約 4 日 0 小時","約 6 日 0 小時"],"answer":"約 5 日 0 小時","hint":"1 日 × 3 = 3 日；16 時 × 3 = 48 時，48 時 = 2 日 0 時（1日 = 24時），合起來是 5 日 0 時"}
+      {"id":"t91-dh-30","stars":2,"tier":"進階","isWordProblem":true,"category":"9-1日與時","text":"1 趟海上救援任務約需 1 日 16 小時，出勤 3 趟共需幾日幾小時？","options":["約 5 日 0 小時","約 3 日 0 小時","約 4 日 0 小時","約 6 日 0 小時"],"answer":"約 5 日 0 小時","hint":"1 日 × 3 = 3 日；16 時 × 3 = 48 時，48 時 = 2 日 0 時（1日 = 24時），合起來是 5 日 0 時"},
+      // ───── 9-1 魔王素養挑戰題（只能由學生按鈕挑戰，不會出現在隨機出題）─────
+      {"id":"t91-boss-01","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·日與時","title":"日曆與跨日排程","text":"某座沿海養殖場的文蛤池需要進行水質循環測試，每次連續運轉 1 日 18 小時。如果從 12 月 1 日上午 8：00 開始，連續完成 4 次相同的測試（測試之間不休息），請問全部測試結束時，會落在 12 月幾日幾點幾分？","options":["12 月 8 日上午 8：00","12 月 7 日上午 8：00","12 月 5 日下午 8：00","12 月 8 日下午 8：00"],"answer":"12 月 8 日上午 8：00","hint":"1 日 18 時 × 4 ＝ 4 日 72 時 ＝ 7 日。從 12 月 1 日上午 8：00 經過 7 日，剛好落在 12 月 8 日上午 8：00。"},
+      {"id":"t91-boss-02","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·時與分","title":"批次上限與分段計時","text":"一家烘焙坊的烤箱一次最多只能烤 6 盤點心，烤 1 盤點心需要 1 小時 25 分鐘（假設 6 盤同時進爐也只要 1 小時 25 分鐘，但每次出爐後重新預熱與裝盤要多花 15 分鐘）。今天師傅要烤 16 盤點心，從上午 9：00 開始作業，請問最早什麼時候能全部烤完？","options":["下午 1：45","下午 1：15","下午 2：00","隔天上午 7：40"],"answer":"下午 1：45","hint":"16 ÷ 6 ＝ 2 批餘 4 盤，共需 3 批。烘烤時間：1 時 25 分 × 3 ＝ 4 時 15 分；3 批之間有 2 次間隔：15 分 × 2 ＝ 30 分。總耗時 4 時 45 分，從上午 9：00 起算為下午 1：45。"},
+      {"id":"t91-boss-03","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·分與秒","title":"雙重單位換算與隱藏倍數","text":"學校舉辦闖關賽，某關卡規定「每完成 3 題邏輯題才能獲得 1 枚徽章」，小宇平均解出 1 題需要 1 分 40 秒。如果他想拿到 5 枚徽章，且中間不休息，總共需要幾分鐘幾秒鐘？","options":["25 分鐘 0 秒鐘","8 分鐘 20 秒鐘","21 分鐘 0 秒鐘","17 分鐘 0 秒鐘"],"answer":"25 分鐘 0 秒鐘","hint":"拿 5 枚徽章需完成 3 × 5 ＝ 15 題。總時間：1 分 40 秒 × 15 ＝ 15 分 600 秒 ＝ 25 分鐘 0 秒鐘。"},
+      {"id":"t91-boss-04","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·時與分","title":"真假條件判讀","text":"某部動畫影集一共有 12 集，每集片長 1 小時 18 分鐘。阿哲今天下午 2：00 開始看劇，他決定一口氣看完 5 集就去寫功課。請問他看完第 5 集時，是晚上幾點幾分？","options":["晚上 8：30","隔天凌晨 5：36","晚上 7：90","晚上 8：10"],"answer":"晚上 8：30","hint":"只需計算 5 集的時間：1 時 18 分 × 5 ＝ 5 時 90 分 ＝ 6 時 30 分。從下午 2：00 經過 6 小時 30 分，是晚上 8：30。"},
+      {"id":"t91-boss-05","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·跨進位","title":"60進位與24進位混搭比較","text":"某工廠的兩條生產線同時運作：A 線每組裝 1 個零件要 45 分鐘，連續組裝 8 個；B 線每測試 1 台主機要 1 日 6 小時，連續測試 3 台。請問哪一條生產線花的總時間比較久？相差幾小時？","options":["B 線較久，相差 84 小時","A 線較久，相差 270 小時","B 線較久，相差 30 小時","B 線較久，相差 66 小時"],"answer":"B 線較久，相差 84 小時","hint":"A 線：45 分 × 8 ＝ 360 分 ＝ 6 小時。B 線：1 日 6 時 × 3 ＝ 3 日 18 時 ＝ 3 × 24 ＋ 18 ＝ 90 小時。B 線較久，相差 90 － 6 ＝ 84 小時。"},
+      {"id":"t91-boss-06","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·分與秒","title":"操場圈數時間差","text":"體育課測驗 800 公尺跑走，阿明跑 1 圈（200 公尺）平均需要 1 分 15 秒；班上的紀錄保持者跑 1 圈只要 55 秒。如果兩人都以各自的速度跑完 800 公尺（共 4 圈），兩人完成全程的時間相差幾分鐘幾秒鐘？","options":["1 分鐘 20 秒鐘","2 分鐘 40 秒鐘","1 分鐘 40 秒鐘","0 分鐘 40 秒鐘"],"answer":"1 分鐘 20 秒鐘","hint":"單圈相差：1 分 15 秒 － 55 秒 ＝ 75 秒 － 55 秒 ＝ 20 秒；跑 4 圈共相差：20 秒 × 4 ＝ 80 秒 ＝ 1 分鐘 20 秒鐘。"},
+      {"id":"t91-boss-07","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·分與秒","title":"遊樂設施排隊與間隔次數","text":"遊樂園的「海盜船」每運轉 1 趟需要 3 分鐘 45 秒，每次運轉結束後，工作人員需要花 1 分鐘 15 秒讓乘客上下船並檢查安全帶，才能啟動下一趟。阿豪排在隊伍裡，前面剛好還有 4 趟的人數（他坐上第 5 趟）。請問從第 1 趟開始啟動算起，阿豪坐完第 5 趟並下船時，總共經過了幾分鐘幾秒鐘？","options":["23 分鐘 45 秒鐘","25 分鐘 0 秒鐘","20 分鐘 0 秒鐘","22 分鐘 30 秒鐘"],"answer":"23 分鐘 45 秒鐘","hint":"共運轉 5 趟：3 分 45 秒 × 5 ＝ 18 分 45 秒；5 趟之間有 4 次上下船檢查：1 分 15 秒 × 4 ＝ 5 分鐘。總共經過 18 分 45 秒 ＋ 5 分 ＝ 23 分鐘 45 秒鐘。"},
+      {"id":"t91-boss-08","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·時與分","title":"跨夜航班與跨日推算","text":"某貨運航空公司每週固定執行「台北—雪梨」來回測試航班，飛單程一次平均需要 9 小時 35 分鐘。如果一架測試機在星期五晚上 8：20 從台北起飛，連續完成來回 2 趟（每次落地後立即折返不休息），請問飛機最後回到台北時，是星期幾的幾點幾分？","options":["星期日上午 10：40","星期六下午 3：30","星期日晚上 10：40","星期六上午 10：40"],"answer":"星期日上午 10：40","hint":"來回 2 趟共 4 個單程：9 時 35 分 × 4 ＝ 38 時 20 分（1 日 14 時 20 分）。星期五 20：20 經過 1 日為星期六 20：20，再加 14 時 20 分為星期日上午 10：40。"},
+      {"id":"t91-boss-09","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·時與分","title":"高鐵與區間車的時間差","text":"從甲站到乙站，搭乘直達高鐵單程需要 1 小時 12 分鐘，搭乘一般區間車單程則需要 2 小時 45 分鐘。李先生這個月因為出差，必須在甲、乙兩站之間往返（來回）3 趟。請問他全程搭高鐵比全程搭區間車，總共可以省下幾小時幾分鐘？","options":["9 小時 18 分鐘","4 小時 39 分鐘","9 小時 38 分鐘","7 小時 58 分鐘"],"answer":"9 小時 18 分鐘","hint":"往返 3 趟共有 6 個單程。單程相差：2 時 45 分 － 1 時 12 分 ＝ 1 時 33 分；6 個單程共省下：1 時 33 分 × 6 ＝ 6 時 198 分 ＝ 9 小時 18 分鐘。"},
+      {"id":"t91-boss-10","stars":3,"tier":"魔王","boss":true,"baseScore":500,"isWordProblem":true,"category":"9-1魔王·日與時","title":"港口漁船作業排程","text":"遠洋漁船出海捕撈 1 趟作業平均需要 2 日 16 小時。船長預計在 10 月 1 日中午 12：00 出港，如果他希望在 10 月 15 日中午 12：00 以前（含此時）一定要回到港口，請問這段期間內，漁船最多可以完整出海作業幾趟？還剩下幾小時的緩衝時間？","options":["5 趟，剩下 16 小時","6 趟，剩下 0 小時","5 趟，剩下 8 小時","5 趟，剩下 40 小時"],"answer":"5 趟，剩下 16 小時","hint":"10 月 1 日中午 12：00 到 10 月 15 日中午 12：00 共 14 日。5 趟需 2 日 16 時 × 5 ＝ 13 日 8 時（6 趟需 16 日超過期限），故最多 5 趟，剩下 14 日 － 13 日 8 時 ＝ 16 小時。"}
     ];
 
     function loadSaved() {
@@ -307,7 +319,7 @@
       feedbackMsg: "",
       feedbackOk: null,
       groups: GROUPS_META.map(m => Object.assign({}, m, {
-        damage: 0, correctCount: 0, wrongCount: 0, combo: 0, maxCombo: 0,
+        damage: 0, correctCount: 0, wrongCount: 0, combo: 0, maxCombo: 0, bossCorrect: 0, bossWrong: 0,
         currentRunner: 1, runnerCount: TEAM_SIZE,
         question: null, eliminatedOptions: [], wrongAnswers: []
       }))
@@ -379,8 +391,8 @@
     const UNIT_MODES = ["7-1", "7-2", "7-3", "7-4", "7-5", "9-1"];
     // 第九單元分節出題：第一節分秒換算、第二節時分與日時換算
     const SUB_MODES = {
-      "9-1-分秒": q => q.category === "9-1分與秒",
-      "9-1-時日": q => q.category === "9-1時與分" || q.category === "9-1日與時"
+      "9-1-分秒": q => ["9-1分與秒", "9-1魔王·分與秒"].includes(q.category),
+      "9-1-時日": q => ["9-1時與分", "9-1日與時", "9-1魔王·時與分", "9-1魔王·日與時", "9-1魔王·跨進位"].includes(q.category)
     };
 
     function questionInMode(q, mode) {
@@ -392,13 +404,72 @@
       return true;
     }
 
-    function pickNextQuestion(prevId) {
+    function isBossQuestion(q) {
+      return Boolean(q && q.boss);
+    }
+
+    function modePool() {
       const rawPool = Array.isArray(window.BATTLE_QUESTIONS) ? window.BATTLE_QUESTIONS : [];
       const mode = String(state.questionMode || DEFAULT_MODE).trim();
       const matched = rawPool.filter(q => questionInMode(q, mode));
-      const pool = matched.length > 0 ? matched : rawPool;
-      const candidates = pool.length > 1 ? pool.filter(q => q.id !== prevId) : pool;
+      return matched.length > 0 ? matched : rawPool;
+    }
+
+    function bossPool() {
+      return modePool().filter(isBossQuestion);
+    }
+
+    function pickFrom(list, prevId) {
+      const candidates = list.length > 1 ? list.filter(q => q.id !== prevId) : list;
       return candidates[Math.floor(Math.random() * candidates.length)] || null;
+    }
+
+    function pickNextQuestion(prevId, opts) {
+      const pool = modePool();
+      if (opts && opts.boss) {
+        const bosses = pool.filter(isBossQuestion);
+        return bosses.length ? pickFrom(bosses, prevId) : null;
+      }
+      const normals = pool.filter(q => !isBossQuestion(q));
+      return pickFrom(normals.length ? normals : pool, prevId);
+    }
+
+    // 按鈕切換：一般題 ⇄ 魔王題。這一題答錯過就不能切換（避免答錯就換題逃避）
+    let parkedQuestion = null; // 進入魔王題前的那一題，切回來時還原
+
+    function bossToggleBlockReason() {
+      const g = myGroup();
+      const inBoss = isBossQuestion(g.question);
+      if (!inBoss && !bossPool().length) return "這個出題範圍沒有魔王題";
+      if ((g.eliminatedOptions || []).length) {
+        return inBoss ? "魔王題答錯過，答對才能離開" : "這題答錯過，先答對才能挑戰魔王題";
+      }
+      return "";
+    }
+
+    function toggleBoss() {
+      if (!canAnswerNow() || bossToggleBlockReason()) return;
+      const g = myGroup();
+      if (isBossQuestion(g.question)) {
+        const back = parkedQuestion && questionMatchesMode(parkedQuestion, state.questionMode) && !isBossQuestion(parkedQuestion)
+          ? parkedQuestion
+          : prepareQuestion(pickNextQuestion(g.question.id));
+        parkedQuestion = null;
+        g.question = Object.assign({}, back, { startedAt: Date.now() });
+        g.eliminatedOptions = [];
+        state.feedbackOk = true;
+        state.feedbackMsg = "↩ 回到一般題，準備好再來挑戰魔王！";
+      } else {
+        const boss = pickNextQuestion(g.question ? g.question.id : null, { boss: true });
+        if (!boss) return;
+        parkedQuestion = g.question;
+        g.question = prepareQuestion(boss);
+        g.eliminatedOptions = [];
+        state.feedbackOk = true;
+        state.feedbackMsg = `😈 魔王題來了！答對可造成約 ${calcDamage(boss, g.combo)} 點傷害`;
+      }
+      render();
+      syncMyQuestion();
     }
 
     // 題目是否屬於目前的出題範圍（題庫裡沒有該範圍的題目時一律視為符合，避免一直換題）
@@ -501,6 +572,8 @@
         g.wrongCount = Number(t.wrongCount ?? g.wrongAnswers.length);
         g.combo = Number(t.combo || 0);
         g.maxCombo = Number(t.maxCombo || 0);
+        g.bossCorrect = Number(t.bossCorrect || 0);
+        g.bossWrong = Number(t.bossWrong || 0);
         g.currentRunner = Number(t.runner || 1);
         g.runnerCount = Number(t.runnerCount || TEAM_SIZE);
 
@@ -626,14 +699,17 @@
         state.hp = Math.max(0, state.hp - dmg);
         g.currentRunner = (prevRunner % Math.max(1, g.runnerCount)) + 1;
         const next = prepareQuestion(pickNextQuestion(q.id));
+        parkedQuestion = null;
         g.question = next;
         g.eliminatedOptions = [];
         state.feedbackOk = true;
-        state.feedbackMsg = `答對了！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`;
+        state.feedbackMsg = isBossQuestion(q)
+          ? `😈 擊破魔王題！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`
+          : `答對了！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`;
         state.submitting = true;
         render();
 
-        const data = await postAction("hit", { teamIndex, damage: dmg, question: stripQuestion(next) });
+        const data = await postAction("hit", { teamIndex, damage: dmg, stars: Number(q.stars || 1), boss: isBossQuestion(q), question: stripQuestion(next) });
         state.submitting = false;
         if (!data) {
           state.feedbackOk = false;
@@ -653,7 +729,9 @@
           text: q.text || "",
           chosen,
           answer: q.answer,
-          hint: q.hint || ""
+          hint: q.hint || "",
+          stars: Number(q.stars || 1),
+          boss: isBossQuestion(q)
         };
         g.wrongAnswers = g.wrongAnswers.concat([Object.assign({ runner: g.currentRunner, at: Date.now() }, wrong)]);
         const wrongTimes = g.eliminatedOptions.length;
@@ -763,10 +841,27 @@
           <button type="button" onclick="handleTabletAnswer(${idx})" ${disabled ? "disabled" : ""}
             class="w-full flex items-center justify-between px-4 py-4 md:py-5 rounded-2xl border-2 font-black transition ${btnClass}">
             <span class="text-base md:text-lg px-2.5 py-1 rounded-lg bg-slate-950/80 text-slate-300 mr-3 shrink-0">${letter}</span>
-            <span class="text-2xl sm:text-3xl md:text-4xl flex-1 text-center leading-tight break-all ${isEliminated ? "line-through" : ""}">${esc(opt)}</span>
+            <span class="${String(opt).length > 8 ? "text-lg sm:text-xl md:text-2xl break-words" : "text-2xl sm:text-3xl md:text-4xl break-all"} flex-1 text-center leading-tight ${isEliminated ? "line-through" : ""}">${esc(opt)}</span>
           </button>
         `;
       }).join("");
+
+      const inBoss = isBossQuestion(q);
+      const bossBlock = bossToggleBlockReason();
+      const bossEnabled = canAnswer && !bossBlock;
+      const bossBtnClass = !bossEnabled
+        ? "bg-slate-800/60 text-slate-500 border border-slate-700 cursor-not-allowed"
+        : inBoss
+          ? "bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 cursor-pointer"
+          : "bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white shadow-lg cursor-pointer";
+      const bossButton = (!inBoss && !bossPool().length) ? "" : `
+        <div class="mb-4 flex flex-wrap items-center justify-center gap-2">
+          <button type="button" onclick="toggleBoss()" ${bossEnabled ? "" : "disabled"}
+            class="px-5 py-2.5 rounded-2xl font-black text-sm md:text-base transition ${bossBtnClass}">
+            ${inBoss ? "↩ 切回一般題" : "😈 挑戰魔王題"}
+          </button>
+          ${bossBlock ? `<span class="text-xs font-bold text-slate-400">${esc(bossBlock)}</span>` : ""}
+        </div>`;
 
       const qCategory = q && q.category ? (resolveQuestionUnit(q) + " · " + q.category) : "計算題";
       const qText = q && q.text ? q.text : "等待題目載入中...";
@@ -790,7 +885,7 @@
             </button>
           </div>
 
-          <div class="bg-slate-900/95 border border-slate-700/80 rounded-3xl p-5 md:p-7 flex-1 flex flex-col justify-between shadow-2xl">
+          <div class="bg-slate-900/95 border ${isBossQuestion(q) ? "border-2 border-fuchsia-500 shadow-fuchsia-500/30" : "border-slate-700/80"} rounded-3xl p-5 md:p-7 flex-1 flex flex-col justify-between shadow-2xl">
             <div class="mb-5">
               <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div class="flex flex-wrap items-center gap-2">
@@ -798,11 +893,13 @@
                   <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">目前出題範圍：${esc(state.questionMode)}</span>
                 </div>
                 <div class="flex items-center gap-2">
+                  ${isBossQuestion(q) ? '<span class="px-2.5 py-1 rounded-lg bg-fuchsia-600 text-white text-xs font-black animate-pulse">😈 魔王題</span>' : ''}
                   <span class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-black">難度 ${starIcons}（${stars} 星）</span>
                   <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-black">基礎 ${baseScore} 分</span>
                 </div>
               </div>
-              <div class="text-2xl sm:text-3xl md:text-4xl font-black text-white leading-relaxed break-words">${esc(qText)}</div>
+              ${q && q.title ? `<div class="text-sm md:text-base font-black text-fuchsia-300 mb-1">【${esc(q.title)}】</div>` : ""}
+              <div class="${inBoss ? "text-xl sm:text-2xl md:text-3xl" : "text-2xl sm:text-3xl md:text-4xl"} font-black text-white leading-relaxed break-words">${esc(qText)}</div>
             </div>
 
             <div class="mb-4 space-y-2.5">
@@ -824,6 +921,7 @@
             ${feedbackBanner}
             ${statusBanner}
             ${freezeBanner}
+            ${bossButton}
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">${optionsHtml}</div>
           </div>
@@ -856,7 +954,7 @@
             </div>
             <div class="text-right">
               <div class="font-black text-emerald-300">${grp.damage.toLocaleString()} 點</div>
-              <div class="text-[11px] font-bold text-slate-400">✔ ${grp.correctCount}　✘ ${grp.wrongCount}　正確率 ${fmtPct(grp.accuracy)}</div>
+              <div class="text-[11px] font-bold text-slate-400">✔ ${grp.correctCount}　✘ ${grp.wrongCount}　正確率 ${fmtPct(grp.accuracy)}${grp.bossCorrect ? "　😈 " + grp.bossCorrect : ""}</div>
             </div>
           </div>`;
       }).join("");

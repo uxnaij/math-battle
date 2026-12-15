@@ -68,6 +68,9 @@
         wrongCount: 0,
         combo: 0,
         maxCombo: 0,
+        bossCorrect: 0,
+        bossWrong: 0,
+        lastHit: null,
         currentRunner: 1,
         runnerCount: TEAM_SIZE,
         wrongAnswers: []
@@ -157,13 +160,21 @@
         g.wrongCount = Number(t.wrongCount ?? g.wrongAnswers.length);
         g.combo = Number(t.combo || 0);
         g.maxCombo = Number(t.maxCombo || 0);
+        g.bossCorrect = Number(t.bossCorrect || 0);
+        g.bossWrong = Number(t.bossWrong || 0);
+        g.lastHit = t.lastHit || null;
         g.currentRunner = Number(t.runner || 1);
         g.runnerCount = Number(t.runnerCount || TEAM_SIZE);
       });
 
       if (hits.length) {
         const top = hits.sort((a, b) => b.dmg - a.dmg)[0];
-        state.bannerText = `⚔️ ${top.g.name}（${top.g.team}）答對！造成 ${top.dmg.toLocaleString()} 點傷害，交棒給第 ${top.g.currentRunner} 棒`;
+        const bossHit = hits.find(h => h.g.lastHit && h.g.lastHit.boss);
+        if (bossHit) {
+          state.bannerText = `😈 ${bossHit.g.name}（${bossHit.g.team}）擊破魔王題！造成 ${bossHit.dmg.toLocaleString()} 點重擊，交棒給第 ${bossHit.g.currentRunner} 棒`;
+        } else {
+          state.bannerText = `⚔️ ${top.g.name}（${top.g.team}）答對！造成 ${top.dmg.toLocaleString()} 點傷害，交棒給第 ${top.g.currentRunner} 棒`;
+        }
         triggerMonsterHit();
       }
     }
@@ -354,7 +365,7 @@
       return `
         <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-xs space-y-1">
           <div class="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-400">
-            <span>#${num} · 第 ${esc(w.runner || '?')} 棒${w.category ? ' · ' + esc(w.category) : ''}</span>
+            <span>#${num} · 第 ${esc(w.runner || '?')} 棒${w.category ? ' · ' + esc(w.category) : ''}${w.boss ? ' · <span class="text-fuchsia-300">😈 魔王題</span>' : ''}</span>
             <span class="tabular-nums">${esc(fmtTime(w.at))}</span>
           </div>
           <div class="font-bold text-slate-100 leading-snug">${esc(w.text || w.id || '題目')}</div>
@@ -569,6 +580,7 @@
                   <div class="flex flex-wrap justify-center gap-1 text-[11px] font-bold">
                     <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">✔ ${g.correctCount}</span>
                     <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300">✘ ${g.wrongCount}</span>
+                    ${g.bossCorrect > 0 ? `<span class="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300">😈 ${g.bossCorrect}</span>` : ''}
                     ${g.combo >= 2 ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔥 ${g.combo}</span>` : ''}
                   </div>
                   <div class="text-[11px] font-bold text-slate-300 bg-slate-950/80 px-2.5 py-0.5 rounded-full border border-slate-800">
@@ -602,6 +614,8 @@
       const bestAcc = groups.filter(g => g.attempts >= 3)
         .sort((a, b) => b.accuracy - a.accuracy || b.correctCount - a.correctCount)[0] || null;
       const bestCombo = [...groups].sort((a, b) => b.maxCombo - a.maxCombo)[0];
+      const bossSlayer = [...groups].sort((a, b) => b.bossCorrect - a.bossCorrect || a.bossWrong - b.bossWrong)[0];
+      const totalBossCorrect = groups.reduce((s2, g) => s2 + g.bossCorrect, 0);
 
       // 錯題熱點：同一題被錯幾次、哪些組錯、最常見的誤答
       const hotMap = new Map();
@@ -625,7 +639,7 @@
         .slice(0, 8);
       const categories = [...catMap.entries()].sort((a, b) => b[1] - a[1]);
 
-      return { groups, ranked, totalDamage, totalCorrect, totalWrong, classAcc, mvp, bestAcc, bestCombo, hotspots, categories };
+      return { groups, ranked, totalDamage, totalCorrect, totalWrong, classAcc, mvp, bestAcc, bestCombo, bossSlayer, totalBossCorrect, hotspots, categories };
     }
 
     function medal(idx, g) {
@@ -672,6 +686,7 @@
           <td class="py-3 px-3 text-center text-lg font-black text-rose-300 tabular-nums">${g.wrongCount}</td>
           <td class="py-3 px-3 text-center text-lg font-black text-sky-300 tabular-nums">${fmtPct(g.accuracy)}</td>
           <td class="py-3 px-3 text-center text-lg font-black text-amber-300 tabular-nums">${g.maxCombo}</td>
+          <td class="py-3 px-3 text-center text-lg font-black tabular-nums"><span class="text-fuchsia-300">${g.bossCorrect}</span><span class="text-slate-500"> ／ </span><span class="text-rose-300">${g.bossWrong}</span></td>
         </tr>
       `).join('');
 
@@ -735,10 +750,11 @@
           </div>
 
           <!-- 獎項 -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             ${awardCard('👑', '最高輸出', s.mvp, s.mvp ? '總輸出 ' + s.mvp.damage.toLocaleString() + ' 點' : '')}
             ${awardCard('🎯', '最佳正確率（作答 3 次以上）', s.bestAcc, s.bestAcc ? '正確率 ' + fmtPct(s.bestAcc.accuracy) + '（' + s.bestAcc.correctCount + '/' + s.bestAcc.attempts + '）' : '')}
             ${awardCard('🔥', '最長連擊', s.bestCombo && s.bestCombo.maxCombo > 0 ? s.bestCombo : null, s.bestCombo ? '連續答對 ' + s.bestCombo.maxCombo + ' 題' : '')}
+            ${awardCard('😈', '魔王剋星', s.bossSlayer && s.bossSlayer.bossCorrect > 0 ? s.bossSlayer : null, s.bossSlayer ? '擊破魔王題 ' + s.bossSlayer.bossCorrect + ' 題' : '')}
           </div>
 
           <!-- 排行表 -->
@@ -754,6 +770,7 @@
                   <th class="py-2 px-3 text-center">答錯</th>
                   <th class="py-2 px-3 text-center">正確率</th>
                   <th class="py-2 px-3 text-center">最高連擊</th>
+                  <th class="py-2 px-3 text-center">😈 魔王題<br><span class="font-bold">答對／答錯</span></th>
                 </tr>
               </thead>
               <tbody>${rankingRows}</tbody>
@@ -809,7 +826,7 @@
       return JSON.stringify([
         state.maxHp, state.hp, state.started, state.paused, state.ended, state.questionMode, state.round,
         state.showWrongDrawer, state.zoomQr, state.monsterHit, state.bannerText, state.connected, lastError,
-        state.groups.map(g => [g.damage, g.correctCount, g.wrongCount, g.combo, g.maxCombo, g.currentRunner, g.runnerCount, g.wrongAnswers.length])
+        state.groups.map(g => [g.damage, g.correctCount, g.wrongCount, g.combo, g.maxCombo, g.currentRunner, g.runnerCount, g.wrongAnswers.length, g.bossCorrect, g.bossWrong])
       ]);
     }
 
