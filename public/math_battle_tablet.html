@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>平板組別版｜一組一台接力打怪獸</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="math_battle.css" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body { margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: #0f172a; color: #f8fafc; overflow-x: hidden; }
@@ -319,7 +319,7 @@
       feedbackMsg: "",
       feedbackOk: null,
       groups: GROUPS_META.map(m => Object.assign({}, m, {
-        damage: 0, correctCount: 0, wrongCount: 0, combo: 0, maxCombo: 0, bossCorrect: 0, bossWrong: 0,
+        damage: 0, correctCount: 0, wrongCount: 0, combo: 0, maxCombo: 0, bossCorrect: 0, bossWrong: 0, usedIds: [],
         currentRunner: 1, runnerCount: TEAM_SIZE,
         question: null, eliminatedOptions: [], wrongAnswers: []
       }))
@@ -424,14 +424,31 @@
       return candidates[Math.floor(Math.random() * candidates.length)] || null;
     }
 
+    // 同一組在同一回合內不重複出題：避開本組答對過的題目（usedIds），全部出過才從整個範圍重抽
+    function unusedOf(list, extraUsedId) {
+      const used = new Set((myGroup().usedIds || []).map(String));
+      if (extraUsedId) used.add(String(extraUsedId));
+      return list.filter(q => !used.has(String(q.id)));
+    }
+
     function pickNextQuestion(prevId, opts) {
       const pool = modePool();
-      if (opts && opts.boss) {
-        const bosses = pool.filter(isBossQuestion);
-        return bosses.length ? pickFrom(bosses, prevId) : null;
-      }
+      const list = (opts && opts.boss)
+        ? pool.filter(isBossQuestion)
+        : (pool.filter(q => !isBossQuestion(q)).length ? pool.filter(q => !isBossQuestion(q)) : pool);
+      if (!list.length) return null;
+      const fresh = unusedOf(list, prevId);
+      return fresh.length ? pickFrom(fresh, prevId) : pickFrom(list, prevId);
+    }
+
+    // 答對後抽下一題；這個範圍的一般題都答對過了就重新洗牌（回傳 recycled: true，伺服器會清空紀錄）
+    function pickAfterCorrect(answered) {
+      const pool = modePool();
       const normals = pool.filter(q => !isBossQuestion(q));
-      return pickFrom(normals.length ? normals : pool, prevId);
+      const list = normals.length ? normals : pool;
+      const fresh = unusedOf(list, answered && answered.id);
+      if (fresh.length) return { question: pickFrom(fresh, answered && answered.id), recycled: false };
+      return { question: pickFrom(list, answered && answered.id), recycled: true };
     }
 
     // 按鈕切換：一般題 ⇄ 魔王題。這一題答錯過就不能切換（避免答錯就換題逃避）
@@ -507,7 +524,9 @@
         const res = await fetch(API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.assign({ room: ROOM_ID, action }, payload))
+          // viewTeam：伺服器只回傳本組的明細；round：老師開新回合後，舊回合的作答不會被計入
+          body: JSON.stringify(Object.assign({ room: ROOM_ID, action, viewTeam: state.selectedGroupId - 1 },
+            state.round !== null ? { round: state.round } : {}, payload))
         });
         if (!res.ok) throw new Error(await readHttpError(res));
         const data = await res.json();
@@ -573,6 +592,8 @@
         g.combo = Number(t.combo || 0);
         g.maxCombo = Number(t.maxCombo || 0);
         g.bossCorrect = Number(t.bossCorrect || 0);
+        if (Array.isArray(t.usedIds)) g.usedIds = t.usedIds;
+        else if (roundChanged) g.usedIds = [];
         g.bossWrong = Number(t.bossWrong || 0);
         g.currentRunner = Number(t.runner || 1);
         g.runnerCount = Number(t.runnerCount || TEAM_SIZE);
@@ -612,7 +633,7 @@
       polling = true;
       const seq = actionSeq;
       try {
-        const res = await fetch(API + "?room=" + encodeURIComponent(ROOM_ID), { cache: "no-store" });
+        const res = await fetch(API + "?room=" + encodeURIComponent(ROOM_ID) + "&team=" + (state.selectedGroupId - 1), { cache: "no-store" });
         if (!res.ok) throw new Error(await readHttpError(res));
         const data = await res.json();
         if (seq !== actionSeq || inFlight > 0) return;
@@ -698,25 +719,33 @@
         g.damage += dmg;
         state.hp = Math.max(0, state.hp - dmg);
         g.currentRunner = (prevRunner % Math.max(1, g.runnerCount)) + 1;
-        const next = prepareQuestion(pickNextQuestion(q.id));
+        const picked = pickAfterCorrect(q);
+        const next = prepareQuestion(picked.question);
+        g.usedIds = picked.recycled ? [String(q.id)] : (g.usedIds || []).concat([String(q.id)]);
         parkedQuestion = null;
         g.question = next;
         g.eliminatedOptions = [];
         state.feedbackOk = true;
-        state.feedbackMsg = isBossQuestion(q)
+        state.feedbackMsg = (isBossQuestion(q)
           ? `😈 擊破魔王題！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`
-          : `答對了！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`;
+          : `答對了！+${dmg} 分，交棒給第 ${g.currentRunner} 棒`)
+          + (picked.recycled ? "（這個範圍的題目都答對過一輪了，重新洗牌！）" : "");
         state.submitting = true;
         render();
 
-        const data = await postAction("hit", { teamIndex, damage: dmg, stars: Number(q.stars || 1), boss: isBossQuestion(q), question: stripQuestion(next) });
+        const data = await postAction("hit", {
+          teamIndex, damage: dmg, stars: Number(q.stars || 1), boss: isBossQuestion(q),
+          answeredId: String(q.id || ""), clearUsed: picked.recycled, question: stripQuestion(next)
+        });
         state.submitting = false;
         if (!data) {
           state.feedbackOk = false;
           state.feedbackMsg = "⚠️ 網路不穩，這題可能沒有送出，請再答一次";
         } else if (data.rejected) {
           state.feedbackOk = false;
-          state.feedbackMsg = "⏸ 對戰尚未開始或已暫停，這題不計分";
+          state.feedbackMsg = data.rejected === "stale-round"
+            ? "🔄 老師開啟了新回合，這題不計分"
+            : "⏸ 對戰尚未開始或已暫停，這題不計分";
         }
         render();
       } else {

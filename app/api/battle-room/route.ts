@@ -31,13 +31,18 @@ function parseJson(v: unknown): unknown {
   }
 }
 
+
 type RedisArg = string | number;
 type RedisCmd = { args: RedisArg[]; parse?: (r: unknown) => unknown };
 
+// 一次送出多個指令（一個 HTTP 請求）；Upstash 依「指令數」計費，MGET 一次讀多個 key 只算 1 個指令
 class Pipeline {
   private cmds: RedisCmd[] = [];
-  get(key: string) {
-    this.cmds.push({ args: ['GET', key], parse: parseJson });
+  mget(keys: string[]) {
+    this.cmds.push({
+      args: ['MGET', ...keys],
+      parse: (r) => (Array.isArray(r) ? r.map(parseJson) : keys.map(() => null)),
+    });
     return this;
   }
   set(key: string, value: unknown, opts?: { ex?: number }) {
@@ -46,27 +51,8 @@ class Pipeline {
     this.cmds.push({ args });
     return this;
   }
-  del(key: string) {
-    this.cmds.push({ args: ['DEL', key] });
-    return this;
-  }
-  lrange(key: string, start: number, stop: number) {
-    this.cmds.push({
-      args: ['LRANGE', key, start, stop],
-      parse: (r) => (Array.isArray(r) ? r.map(parseJson) : []),
-    });
-    return this;
-  }
-  rpush(key: string, value: string) {
-    this.cmds.push({ args: ['RPUSH', key, value] });
-    return this;
-  }
-  ltrim(key: string, start: number, stop: number) {
-    this.cmds.push({ args: ['LTRIM', key, start, stop] });
-    return this;
-  }
-  expire(key: string, seconds: number) {
-    this.cmds.push({ args: ['EXPIRE', key, seconds] });
+  del(keys: string[]) {
+    this.cmds.push({ args: ['DEL', ...keys] });
     return this;
   }
   async exec(): Promise<unknown[]> {
@@ -90,18 +76,16 @@ class Pipeline {
   }
 }
 
-const redis = {
-  pipeline: () => new Pipeline(),
-  set: (key: string, value: unknown, opts?: { ex?: number }) => new Pipeline().set(key, value, opts).exec(),
-};
+const redis = { pipeline: () => new Pipeline() };
 
 const ROOM_TTL_SECONDS = 60 * 60 * 6; // 房間資料保留 6 小時
 const TEAM_COUNT = 5;
 const DEFAULT_RUNNERS = 6;
 const DEFAULT_MAX_HP = 10000;
 const DEFAULT_MODE = '第七單元混和模式';
-const MAX_WRONGS_PER_TEAM = 300;
+const MAX_WRONGS_PER_TEAM = 200;
 const MAX_DAMAGE_PER_HIT = 5000;
+const MAX_USED_IDS = 500;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -124,20 +108,6 @@ type OptionValue = string | number;
 
 type LastHit = { stars: number; boss: boolean; damage: number; at: number };
 
-type TeamState = {
-  damage: number;
-  correctCount: number;
-  bossCorrect: number;
-  lastHit: LastHit | null;
-  combo: number;
-  maxCombo: number;
-  runner: number;
-  runnerCount: number;
-  question: Question | null;
-  eliminatedOptions: OptionValue[];
-  updatedAt: number;
-};
-
 type WrongAnswer = {
   id: string;
   category: string;
@@ -151,13 +121,28 @@ type WrongAnswer = {
   at: number;
 };
 
-// 資料拆成「房間設定」、「每組狀態」、「每組錯題清單」三種 key：
-// 五台平板同時答題時只會各自寫自己那一組，不會互相覆蓋；
-// 怪獸血量由「最大血量 − 各組總傷害」即時算出，也不會有搶寫問題。
+// 每組一個 key，錯題也存在同一個 key 裡：
+// 讀取整個房間只要 1 個 MGET 指令；每組只會被自己那台平板寫入，五組同時答題不會互相覆蓋。
+type TeamState = {
+  damage: number;
+  correctCount: number;
+  bossCorrect: number;
+  lastHit: LastHit | null;
+  combo: number;
+  maxCombo: number;
+  runner: number;
+  runnerCount: number;
+  question: Question | null;
+  eliminatedOptions: OptionValue[];
+  wrongAnswers: WrongAnswer[];
+  usedIds: string[]; // 本回合本組已答對過的題目（平板用來避免重複出題）
+  updatedAt: number;
+};
+
 const keys = {
-  meta: (room: string) => `math-battle:v2:${room}:meta`,
-  team: (room: string, i: number) => `math-battle:v2:${room}:team:${i}`,
-  wrongs: (room: string, i: number) => `math-battle:v2:${room}:wrongs:${i}`,
+  meta: (room: string) => `math-battle:v3:${room}:meta`,
+  team: (room: string, i: number) => `math-battle:v3:${room}:team:${i}`,
+  all: (room: string) => [keys.meta(room), ...Array.from({ length: TEAM_COUNT }, (_, i) => keys.team(room, i))],
 };
 
 function cleanRoomId(raw: unknown) {
@@ -189,6 +174,8 @@ function defaultTeam(): TeamState {
     runnerCount: DEFAULT_RUNNERS,
     question: null,
     eliminatedOptions: [],
+    wrongAnswers: [],
+    usedIds: [],
     updatedAt: 0,
   };
 }
@@ -234,36 +221,19 @@ function sanitizeQuestion(q: unknown): Question | null {
   return out;
 }
 
-function parseWrong(v: unknown): WrongAnswer | null {
-  let obj = v;
-  if (typeof v === 'string') {
-    try {
-      obj = JSON.parse(v);
-    } catch {
-      return null;
-    }
-  }
-  return obj && typeof obj === 'object' ? (obj as WrongAnswer) : null;
-}
-
 async function loadRoom(room: string) {
-  const p = redis.pipeline();
-  p.get(keys.meta(room));
-  for (let i = 0; i < TEAM_COUNT; i++) p.get(keys.team(room, i));
-  for (let i = 0; i < TEAM_COUNT; i++) p.lrange(keys.wrongs(room, i), 0, -1);
-  const res = (await p.exec()) as unknown[];
-
-  const rawMeta = res[0] as Partial<Meta> | null;
-  const meta: Meta = { ...defaultMeta(), ...(rawMeta ?? {}) };
+  const [values] = (await redis.pipeline().mget(keys.all(room)).exec()) as [unknown[]];
+  const rawMeta = values[0] as Partial<Meta> | null;
+  const meta: Meta = { ...defaultMeta(), ...(rawMeta && typeof rawMeta === 'object' ? rawMeta : {}) };
   const teams: TeamState[] = [];
-  const wrongs: WrongAnswer[][] = [];
   for (let i = 0; i < TEAM_COUNT; i++) {
-    const rawTeam = res[1 + i] as Partial<TeamState> | null;
-    teams.push({ ...defaultTeam(), ...(rawTeam ?? {}) });
-    const rawList = (res[1 + TEAM_COUNT + i] as unknown[] | null) ?? [];
-    wrongs.push(rawList.map(parseWrong).filter((w): w is WrongAnswer => Boolean(w)));
+    const raw = values[1 + i] as Partial<TeamState> | null;
+    const t: TeamState = { ...defaultTeam(), ...(raw && typeof raw === 'object' ? raw : {}) };
+    if (!Array.isArray(t.wrongAnswers)) t.wrongAnswers = [];
+    if (!Array.isArray(t.usedIds)) t.usedIds = [];
+    teams.push(t);
   }
-  return { meta, teams, wrongs, isNew: !rawMeta };
+  return { meta, teams, isNew: !rawMeta };
 }
 
 function computeHp(meta: Meta, teams: TeamState[]) {
@@ -271,11 +241,12 @@ function computeHp(meta: Meta, teams: TeamState[]) {
   return Math.max(0, meta.maxHp - total);
 }
 
+// view：大屏拿完整資料；平板（tabletTeam 有值）只拿自己那組的題目與錯題明細，其他組只給分數與次數
 function buildPayload(
   room: string,
   meta: Meta,
   teams: TeamState[],
-  wrongs: WrongAnswer[][],
+  tabletTeam: number | null,
   extra: Record<string, unknown> = {}
 ) {
   const hp = computeHp(meta, teams);
@@ -288,40 +259,52 @@ function buildPayload(
     paused: meta.paused,
     ended: meta.ended || (meta.started && hp <= 0),
     questionMode: meta.questionMode,
-    teams: teams.map((t, i) => ({
-      index: i,
-      damage: t.damage,
-      correctCount: t.correctCount,
-      wrongCount: wrongs[i].length,
-      bossCorrect: t.bossCorrect || 0,
-      bossWrong: wrongs[i].filter((w) => Boolean(w.boss)).length,
-      lastHit: t.lastHit || null,
-      combo: t.combo,
-      maxCombo: t.maxCombo,
-      runner: t.runner,
-      runnerCount: t.runnerCount,
-      question: t.question,
-      eliminatedOptions: t.eliminatedOptions,
-      wrongAnswers: wrongs[i],
-    })),
+    teams: teams.map((t, i) => {
+      const full = tabletTeam === null || tabletTeam === i;
+      return {
+        index: i,
+        damage: t.damage,
+        correctCount: t.correctCount,
+        wrongCount: t.wrongAnswers.length,
+        combo: t.combo,
+        maxCombo: t.maxCombo,
+        bossCorrect: t.bossCorrect || 0,
+        bossWrong: t.wrongAnswers.filter((w) => Boolean(w.boss)).length,
+        lastHit: t.lastHit || null,
+        runner: t.runner,
+        runnerCount: t.runnerCount,
+        question: full ? t.question : null,
+        eliminatedOptions: full ? t.eliminatedOptions : [],
+        wrongAnswers: full ? t.wrongAnswers : undefined,
+        usedIds: tabletTeam === i ? t.usedIds : undefined,
+      };
+    }),
     updatedAt: meta.updatedAt,
     ...extra,
   };
+}
+
+function parseTabletTeam(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n < TEAM_COUNT ? n : null;
 }
 
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
 }
 
-// GET /api/battle-room?room=506
+// GET /api/battle-room?room=506            → 大屏（完整資料）
+// GET /api/battle-room?room=506&team=2     → 平板（只含第 3 組的題目與錯題明細）
 export async function GET(req: NextRequest) {
   try {
-    const room = cleanRoomId(new URL(req.url).searchParams.get('room'));
-    const { meta, teams, wrongs, isNew } = await loadRoom(room);
+    const sp = new URL(req.url).searchParams;
+    const room = cleanRoomId(sp.get('room'));
+    const { meta, teams, isNew } = await loadRoom(room);
     if (isNew) {
-      await redis.set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS });
+      await redis.pipeline().set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS }).exec();
     }
-    return json(buildPayload(room, meta, teams, wrongs));
+    return json(buildPayload(room, meta, teams, parseTabletTeam(sp.get('team'))));
   } catch (error) {
     console.error('[GET /api/battle-room] Error:', error);
     return json({ error: 'Failed to fetch room state', detail: String(error) }, 500);
@@ -330,7 +313,7 @@ export async function GET(req: NextRequest) {
 
 // POST /api/battle-room
 // 大屏：reset / start / pause / end / setQuestionMode
-// 平板：hit（答對）/ wrong（答錯）/ syncQuestion（同步目前題目）
+// 平板：hit（答對）/ wrong（答錯）/ syncQuestion（同步目前題目），帶 viewTeam 只回傳自己那組的明細
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -343,14 +326,19 @@ export async function POST(req: NextRequest) {
     const room = cleanRoomId(body.room ?? body.roomId);
     const action = String(body.action || '');
     const now = Date.now();
-    const { meta, teams, wrongs } = await loadRoom(room);
+    const { meta, teams } = await loadRoom(room);
+    const viewTeam = parseTabletTeam(body.viewTeam);
 
     const teamIndex = Number(body.teamIndex);
     const hasTeam = Number.isInteger(teamIndex) && teamIndex >= 0 && teamIndex < TEAM_COUNT;
     const isActive = () => meta.started && !meta.paused && !meta.ended && computeHp(meta, teams) > 0;
+    // 平板送來的回合編號若和伺服器不同（老師剛開了新回合），這筆作答不計，避免舊分數蓋回新回合
+    const staleRound = body.round !== undefined && body.round !== null && Number(body.round) !== Number(meta.round);
 
-    const saveMeta = () => redis.set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS });
-    const saveTeam = (i: number) => redis.set(keys.team(room, i), teams[i], { ex: ROOM_TTL_SECONDS });
+    const reply = (extra: Record<string, unknown> = {}) =>
+      json(buildPayload(room, meta, teams, viewTeam, extra));
+    const saveMeta = (p: Pipeline) => p.set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS });
+    const saveTeam = (p: Pipeline, i: number) => p.set(keys.team(room, i), teams[i], { ex: ROOM_TTL_SECONDS });
 
     const resetRoom = async (maxHpInput: unknown, started: boolean) => {
       const maxHp = Math.min(1_000_000, Math.max(500, Math.round(Number(maxHpInput) || meta.maxHp || DEFAULT_MAX_HP)));
@@ -363,19 +351,11 @@ export async function POST(req: NextRequest) {
         round: (Number(meta.round) || 0) + 1,
         updatedAt: now,
       });
+      for (let i = 0; i < TEAM_COUNT; i++) teams[i] = defaultTeam();
       const p = redis.pipeline();
-      p.set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS });
-      for (let i = 0; i < TEAM_COUNT; i++) {
-        p.del(keys.team(room, i));
-        p.del(keys.wrongs(room, i));
-        teams[i] = defaultTeam();
-        wrongs[i] = [];
-      }
+      saveMeta(p).del(keys.all(room).slice(1));
       await p.exec();
     };
-
-    const notActive = () =>
-      json(buildPayload(room, meta, teams, wrongs, { rejected: 'not-active' }));
 
     switch (action) {
       case 'reset': {
@@ -388,7 +368,7 @@ export async function POST(req: NextRequest) {
           await resetRoom(meta.maxHp, true);
         } else {
           Object.assign(meta, { started: true, paused: false, ended: false, updatedAt: now });
-          await saveMeta();
+          await saveMeta(redis.pipeline()).exec();
         }
         break;
       }
@@ -396,102 +376,99 @@ export async function POST(req: NextRequest) {
       case 'pause': {
         meta.paused = Boolean(body.paused);
         meta.updatedAt = now;
-        await saveMeta();
+        await saveMeta(redis.pipeline()).exec();
         break;
       }
 
       case 'end': {
         Object.assign(meta, { ended: true, paused: false, updatedAt: now });
-        await saveMeta();
+        await saveMeta(redis.pipeline()).exec();
         break;
       }
 
       case 'setQuestionMode': {
+        // 只改房間設定；各台平板會自己檢查目前題目是否屬於新範圍並換題，不需要動到各組資料
         meta.questionMode = str(body.questionMode, 40) || DEFAULT_MODE;
         meta.updatedAt = now;
-        const p = redis.pipeline();
-        p.set(keys.meta(room), meta, { ex: ROOM_TTL_SECONDS });
-        // 清掉各組目前題目，讓平板依新模式重新抽題
-        teams.forEach((t, i) => {
-          t.question = null;
-          t.eliminatedOptions = [];
-          t.updatedAt = now;
-          p.set(keys.team(room, i), t, { ex: ROOM_TTL_SECONDS });
-        });
-        await p.exec();
+        await saveMeta(redis.pipeline()).exec();
         break;
       }
 
       case 'hit': {
         if (!hasTeam) return json({ error: 'Invalid teamIndex' }, 400);
-        if (!isActive()) return notActive();
+        if (staleRound) return reply({ rejected: 'stale-round' });
+        if (!isActive()) return reply({ rejected: 'not-active' });
         const team = teams[teamIndex];
         const hpBefore = computeHp(meta, teams);
         const requested = Math.round(Number(body.damage) || 0);
         const dmg = Math.min(hpBefore, Math.max(0, Math.min(MAX_DAMAGE_PER_HIT, requested)));
         const stars = Math.min(5, Math.max(1, Math.round(Number(body.stars) || 1)));
+        const boss = Boolean(body.boss);
         team.damage += dmg;
         team.correctCount += 1;
-        const boss = Boolean(body.boss);
         if (boss) team.bossCorrect = (team.bossCorrect || 0) + 1;
         team.lastHit = { stars, boss, damage: dmg, at: now };
         team.combo += 1;
         team.maxCombo = Math.max(team.maxCombo, team.combo);
         team.runner = (team.runner % Math.max(1, team.runnerCount)) + 1;
+        // 記錄答對過的題目；平板出完一輪會帶 clearUsed，重新洗牌
+        const answeredId = str(body.answeredId, 40);
+        if (body.clearUsed) team.usedIds = [];
+        if (answeredId && !team.usedIds.includes(answeredId)) {
+          team.usedIds = [...team.usedIds, answeredId].slice(-MAX_USED_IDS);
+        }
         team.question = sanitizeQuestion(body.question);
         team.eliminatedOptions = [];
         team.updatedAt = now;
-        await saveTeam(teamIndex);
+        const p = redis.pipeline();
+        saveTeam(p, teamIndex);
         if (hpBefore - dmg <= 0) {
           meta.ended = true;
           meta.updatedAt = now;
-          await saveMeta();
+          saveMeta(p);
         }
-        return json(buildPayload(room, meta, teams, wrongs, { appliedDamage: dmg }));
+        await p.exec();
+        return reply({ appliedDamage: dmg });
       }
 
       case 'wrong': {
         if (!hasTeam) return json({ error: 'Invalid teamIndex' }, 400);
-        if (!isActive()) return notActive();
+        if (staleRound) return reply({ rejected: 'stale-round' });
+        if (!isActive()) return reply({ rejected: 'not-active' });
         const team = teams[teamIndex];
         const w = (body.wrong && typeof body.wrong === 'object' ? body.wrong : {}) as Record<string, unknown>;
-        const entry: WrongAnswer = {
-          id: str(w.id, 40),
-          category: str(w.category, 40),
-          text: str(w.text, 400),
-          chosen: scalar(w.chosen),
-          answer: scalar(w.answer),
-          hint: str(w.hint, 400),
-          stars: Math.min(5, Math.max(1, Math.round(Number(w.stars) || 1))),
-          boss: Boolean(w.boss),
-          runner: team.runner,
-          at: now,
-        };
+        team.wrongAnswers = [
+          ...team.wrongAnswers,
+          {
+            id: str(w.id, 40),
+            category: str(w.category, 40),
+            text: str(w.text, 400),
+            chosen: scalar(w.chosen),
+            answer: scalar(w.answer),
+            hint: str(w.hint, 400),
+            stars: Math.min(5, Math.max(1, Math.round(Number(w.stars) || 1))),
+            boss: Boolean(w.boss),
+            runner: team.runner,
+            at: now,
+          },
+        ].slice(-MAX_WRONGS_PER_TEAM);
         team.combo = 0;
         team.eliminatedOptions = sanitizeOptions(body.eliminatedOptions);
         team.updatedAt = now;
-
-        const listKey = keys.wrongs(room, teamIndex);
-        const p = redis.pipeline();
-        p.set(keys.team(room, teamIndex), team, { ex: ROOM_TTL_SECONDS });
-        p.rpush(listKey, JSON.stringify(entry));
-        p.ltrim(listKey, -MAX_WRONGS_PER_TEAM, -1);
-        p.expire(listKey, ROOM_TTL_SECONDS);
-        await p.exec();
-
-        wrongs[teamIndex] = [...wrongs[teamIndex], entry].slice(-MAX_WRONGS_PER_TEAM);
+        await saveTeam(redis.pipeline(), teamIndex).exec();
         break;
       }
 
       case 'syncQuestion': {
         if (!hasTeam) return json({ error: 'Invalid teamIndex' }, 400);
+        if (staleRound) return reply({ rejected: 'stale-round' });
         const team = teams[teamIndex];
         team.question = sanitizeQuestion(body.question);
         if (Array.isArray(body.eliminatedOptions)) {
           team.eliminatedOptions = sanitizeOptions(body.eliminatedOptions);
         }
         team.updatedAt = now;
-        await saveTeam(teamIndex);
+        await saveTeam(redis.pipeline(), teamIndex).exec();
         break;
       }
 
@@ -499,7 +476,7 @@ export async function POST(req: NextRequest) {
         return json({ error: `Unknown action: ${action}` }, 400);
     }
 
-    return json(buildPayload(room, meta, teams, wrongs));
+    return reply();
   } catch (error) {
     console.error('[POST /api/battle-room] Error:', error);
     return json({ error: 'Failed to update room state', detail: String(error) }, 500);
