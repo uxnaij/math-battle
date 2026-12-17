@@ -57,7 +57,10 @@
       { id: DEFAULT_MODE, label: '第七單元混和模式' },
       { id: '9-1-分秒', label: '9-1 分秒換算' },
       { id: '9-1-時日', label: '9-1 時分・日時' },
-      { id: '9-1', label: '9-1 全部' }
+      { id: '9-1', label: '9-1 全部' },
+      { id: '9-2-分秒', label: '9-2 分秒除法' },
+      { id: '9-2-時日', label: '9-2 時分・日時' },
+      { id: '9-2', label: '9-2 全部' }
     ];
 
     function initGroups() {
@@ -320,14 +323,20 @@
     const CLOCK_MONSTER_IMGS = { green: 'monster_clock.png', orange: 'monster_clock_orange.png', red: 'monster_clock_red.png' };
     Object.values(CLOCK_MONSTER_IMGS).forEach(src => { const img = new Image(); img.src = src; }); // 預先載入，換色時不會閃
     function isClockMonster() {
-      return String(state.questionMode || '').startsWith('9-1');
+      return /^9-[12]/.test(String(state.questionMode || ''));
     }
     function monsterName() {
       return isClockMonster() ? '鬧鐘怪獸' : '括號混沌巨獸';
     }
 
     function pokeMonsterOnBoard() {
-      const lines = isClockMonster() ? [
+      const isDivision = String(state.questionMode || '').startsWith('9-2');
+      const lines = isClockMonster() && isDivision ? [
+        '⏰ 鬧鐘怪獸：先把時間換成同一個單位，再除才不會錯！',
+        '⏰ 鬧鐘怪獸：2 分 23 秒 ÷ 13？先換成 143 秒再算吧！',
+        '⏰ 鬧鐘怪獸：問「幾次」的題目，是時間 ÷ 時間喔！',
+        '⏰ 鬧鐘怪獸：除完的秒數超過 60 了嗎？記得換回分！'
+      ] : isClockMonster() ? [
         '⏰ 鬧鐘怪獸：鈴鈴鈴！1 分 = 60 秒，滿 60 要進位喔！',
         '⏰ 鬧鐘怪獸：秒乘完超過 60 了嗎？別忘了換成分！',
         '⏰ 鬧鐘怪獸：1 時 = 60 分、1 日 = 24 時，你分得清楚嗎？',
